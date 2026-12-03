@@ -10,7 +10,7 @@ library(fpp3)
 ```
 
 ```{r}
-crash_ts <- read.csv("../data/nyc_daily_crashes.csv") |>
+crash_ts <- read.csv(if (dir.exists("../data")) "../data/nyc_daily_crashes.csv" else "data/nyc_daily_crashes.csv") |>
   mutate(day = as.Date(day)) |>       # text back to date
   as_tsibble(index = day)             # back to a time series
 ```
@@ -40,7 +40,7 @@ train |>
        y = "Crashes per day")
 ```
 
-##3. Should the data need transformation?
+## 3.Should the data need transformation?
 
 ```{r}
 lambda <- train |>
@@ -50,7 +50,7 @@ print(lambda)
 ```
 A low value for guerrero generally means there is an argument for a no data transformation. 
 
-##4. Fitting Models
+## 4. Fitting Models
 
 ```{r}
 fit <- train |>
@@ -63,7 +63,7 @@ fit <- train |>
   )
 ```
 
-###4a. What did auto ETS report?
+### 4a. What did auto ETS report?
 
 ```{r}
 fit |> 
@@ -108,7 +108,7 @@ knitr::kable(train_acc, digits=2,  col.names =
 ```
 
 
-##5. Residual evaluation
+## 5. Residual evaluation
 
 
 ```{r}
@@ -136,7 +136,7 @@ augment(fit) |>
 Ljung-Box tests rejected white noise for all models (p < 0.05). The multiplicative Holt model had the smallest statistic (61.6) and the baseline the largest (530.3), so no model fully captures the autocorrelation structure, though ETS models substantially reduce it relative to the baseline. This is consistent with influences ETS cannot represent, such as holidays, weather, and the shift in level after 2022, which motivates the regression-based models.
 
 
-##6. Forecast 2025 test period
+## 6. Forecast 2025 test period
 
 ```{r}
 fc <- fit |> forecast(new_data = test)
@@ -185,6 +185,7 @@ knitr::kable(acc, digits=2,  col.names =
              caption = "Forecast accuracy on all models",
              align = "c")
 ```
+
 ## 7. Cross Validation
 
 
@@ -222,4 +223,5 @@ ggplot(cv_fold, aes(.id, MAE, colour = .model)) +
        x = "Fold (each adds 30 days of training data)",
        y = "MAE (crashes per day)", colour = "Model")
 ```
+
 Cross Validation with initial window of 730 days with 30 day stepping showed that all the ETS models outperformed the seasonal naive baseline model, reducing MAE from 10.43 crashes to between 7.72 and 7.84 crashes per day, a 25% reduction and RMSE from 13.52 to around 10 crashes. The cross-validation differences between the ETS metrics were small, so cross validation does not improve performace of models if models compared are all ETS models. The Box-Cox transformation on Additive Holt Winters proved to offer no improvement, which is consistent with the decision to not transform. There are some errors that the models accounted for, which may correspond to holiday weeks, a variation occurrence that ETS cannot capture. 

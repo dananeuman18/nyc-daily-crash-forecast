@@ -51,3 +51,6 @@ rsconnect/
 
 # Raw data (too large for GitHub)
 data/raw/
+
+#Figures the project produced
+figures/

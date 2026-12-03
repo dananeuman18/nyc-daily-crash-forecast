@@ -1,4 +1,3 @@
-
 ---
 title: "NYC Motor Vehicle Collisions"
 output: html_document
@@ -21,11 +20,7 @@ library(scales)
 
 ```{r create-directory}
 
-dir.create(
-  "C:/
-  recursive = TRUE,
-  showWarnings = FALSE
-)
+dir.create("../data", showWarnings = FALSE)
 
 ```
 ## R Markdown
