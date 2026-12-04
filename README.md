@@ -13,17 +13,469 @@ University of San Diego, M.S. in Applied Data Science
 Daily police-reported collision records
 Official source: [NYC Open Data](https://data.cityofnewyork.us/Public-Safety/Motor-Vehicle-Collisions-Crashes/h9gi-nx95/about_data)
 
-The full dataset contains more than 2.3 million crash records, one row per police-reported collision, beginning in July 2012 and updated daily. The raw file is downloaded once and aggregated to daily counts in R during preprocessing. Because of its size, the raw file is not stored in this repository; it is recreated by running `R/00_download_raw.R`.
+NYC Motor Vehicle Collisions: Time Series Analysis and Forecasting
+Project Overview
 
-Daily series used in the analysis:
+This project examines historical motor vehicle collision patterns in New York City (NYC) using exploratory data analysis, statistical modeling, and time-series forecasting.
 
-| Series | Description |
-|---|---|
-| `crashes` | Total police-reported collisions |
-| `injured` / `killed` | Persons injured and killed (severity) |
-| `ped_injured` | Pedestrians injured |
-| `cyc_injured` | Cyclists injured |
-| `mot_injured` | Motorists injured |
+The primary objective is to identify trends and recurring seasonal patterns in daily motor vehicle collisions and evaluate the ability of different statistical forecasting models to predict future collision frequency.
+
+The project uses NYC Motor Vehicle Collision records obtained through NYC Open Data and made available by the New York Police Department (NYPD).
+
+The analysis focuses on daily collision counts from January 1, 2021, through December 31, 2025.
+
+A chronological training and testing approach is used:
+
+Training period: January 1, 2021 – December 31, 2024.
+Testing period: January 1, 2025 – December 31, 2025.
+
+The training dataset is used to develop and estimate the forecasting models. The 2025 observations are held out to evaluate how accurately each model predicts previously unseen collision counts.
+
+The ultimate goal is to identify a reliable and interpretable forecasting approach that could support transportation planning, traffic safety initiatives, and resource allocation.
+
+Research Problem and Motivation
+
+Motor vehicle collisions are an important public safety concern in New York City. They affect drivers, pedestrians, cyclists, and other road users.
+
+Understanding when collisions occur and how their frequency changes over time can provide useful information for transportation agencies, city planners, and public safety stakeholders.
+
+However, collision frequency is not constant. Daily collision counts may vary according to:
+
+Day of the week.
+Long-term changes in collision frequency.
+Annual seasonal patterns.
+Changes in travel behavior and traffic conditions.
+
+This project investigates whether historical collision patterns can be used to predict future daily collision frequency.
+
+Research Questions
+What long-term patterns and trends are present in NYC daily motor vehicle collision data?
+Do collision counts vary systematically across days of the week?
+Which forecasting methods provide the most accurate predictions of daily collision frequency?
+Does incorporating calendar information and seasonal variables improve forecasting performance?
+How can the findings support transportation planning and public safety decisions?
+Project Objectives
+Examine historical daily motor vehicle collision patterns.
+Assess data quality and prepare a consistent daily time series.
+Identify weekly and annual seasonal patterns.
+Develop and compare six forecasting specifications.
+Evaluate forecasting performance using out-of-sample testing.
+Identify the strongest-performing forecasting model.
+Examine injury distributions across different road-user groups.
+Communicate findings and limitations to relevant stakeholders.
+Dataset Description
+
+Source: NYC Open Data – Motor Vehicle Collisions (Crashes)
+
+Data provider: New York City Police Department (NYPD)
+
+Website: https://opendata.cityofnewyork.us/
+
+The original dataset contains police-reported motor vehicle collision records, including information about collision dates, locations, contributing factors, and injuries.
+
+For this project, individual collision records are aggregated into daily collision counts.
+
+Each observation represents the total number of reported motor vehicle collisions recorded in New York City on a particular calendar day.
+
+Analysis Period
+Dataset	Date Range	Observations
+Training	January 2021 – December 2024	1,461
+Testing	January 2025 – December 2025	365
+Total	January 2021 – December 2025	1,826
+
+The training period includes the 2024 leap year.
+
+Data Preparation and Quality Checks
+
+The preprocessing workflow includes:
+
+Importing the original NYC motor vehicle collision records.
+Converting collision dates into a consistent date format.
+Aggregating individual collision records into daily collision counts.
+Completing missing calendar dates.
+Checking for missing values.
+Checking for duplicate dates.
+Restricting the analysis to January 2021 through December 2025.
+Creating separate training and testing datasets.
+
+Missing calendar dates are assigned zero recorded collisions after the daily aggregation process.
+
+This approach creates a continuous daily time series for forecasting.
+
+Important data-quality consideration: A date without a recorded collision is treated as zero reported collisions. This does not necessarily establish that no collision occurred; it means no collision record was present for that date in the processed data.
+
+Repository Structure
+
+The project repository is organized into separate files to support reproducibility, collaboration, and a clear analytical workflow.
+
+text
+NYC-Motor-Vehicle-Collisions/
+│
+├── 00_download_raw.R
+│
+├── 01_preprocessing.Rmd
+│
+├── 02_eda.Rmd
+│
+├── 03_arima.qmd
+│
+├── 03_ets.qmd
+│
+├── 03_tslm.qmd
+│
+├── data/
+│   ├── raw/
+│   └── nyc_daily_crashes.csv
+│
+├── figures/
+│
+├── README.md
+│
+└── .gitignore
+
+File Descriptions
+File	Purpose
+00_download_raw.R	Downloads the original NYC motor vehicle collision dataset.
+01_preprocessing.Rmd	Cleans the source data, aggregates collision records by day, completes the calendar, and prepares the modeling dataset.
+02_eda.Rmd	Performs exploratory data analysis, descriptive statistics, trend analysis, and weekly pattern visualizations.
+03_arima.qmd	Develops and evaluates the automatic ARIMA and ARIMAX forecasting models.
+03_ets.qmd	Develops and evaluates Exponential Smoothing models.
+03_tslm.qmd	Develops and evaluates Trend-Only, Trend-Weekly, and Full TSLM forecasting models.
+
+The generated figures and processed datasets are stored in their respective directories.
+
+Exploratory Data Analysis
+
+Exploratory data analysis examines the distribution, trends, and recurring patterns in daily collision frequency.
+
+The analysis includes:
+
+Daily collision time-series visualization.
+Descriptive statistics.
+Average collision counts by weekday.
+Weekday versus weekend comparisons.
+Time-series diagnostics.
+Stationarity testing.
+Injury analysis by road-user category.
+Weekly Collision Patterns
+
+The exploratory analysis identified differences in average daily collision counts across the seven days of the week.
+
+Friday recorded the highest average daily collision frequency, at approximately 300 collisions, while Sunday recorded the lowest average, at approximately 254 collisions.
+
+The weekday-versus-weekend comparison also indicated higher average daily collision counts on weekdays than on weekends.
+
+These findings suggest that calendar effects provide meaningful explanatory information for forecasting daily collision frequency.
+
+However, the analysis identifies associations rather than proving that commuting or any single activity causes the differences.
+
+Stakeholder Relevance
+
+The findings may be relevant to:
+
+NYC transportation agencies.
+Traffic safety planners.
+Public safety organizations.
+Insurance organizations.
+Urban planning researchers.
+
+Forecasts could help stakeholders anticipate periods of relatively higher collision activity and consider how resources might be allocated.
+
+However, collision forecasts should be treated as planning information rather than exact predictions of future incidents.
+
+Forecasting Methodology
+
+Six forecasting specifications were evaluated using the same chronological training and testing design.
+
+The models were estimated using observations from 2021 through 2024 and evaluated against actual collision counts from 2025.
+
+Models Evaluated
+Model	Description
+Seasonal Naïve	Uses the previous week's collision count as the forecast.
+ETS Additive	Models level, trend, and additive seasonal components.
+ETS Automatic	Automatically selects an appropriate exponential smoothing specification.
+ARIMA Automatic	Models temporal dependence through autoregressive and moving-average components.
+ARIMAX	Extends ARIMA by incorporating trend, weekday indicators, and annual Fourier terms.
+TSLM Full	Uses a linear trend, weekday indicators, and annual Fourier terms.
+TSLM Specifications
+
+Three TSLM specifications were also examined:
+
+Trend-Only: Incorporates a linear time trend.
+Trend-Weekly: Incorporates a linear trend and weekday indicators.
+Full TSLM: Incorporates a linear trend, weekday indicators, and annual Fourier terms.
+
+This allows the analysis to investigate whether additional calendar information improves forecasting performance.
+
+Forecast Evaluation Metrics
+
+Model performance is evaluated using the following metrics:
+
+Metric	Interpretation
+RMSE	Measures the magnitude of forecasting errors, with larger errors receiving greater weight.
+MAE	Measures the average absolute difference between predicted and actual collision counts.
+MAPE	Measures average absolute percentage forecasting error.
+MASE	Compares forecasting errors against a naïve training benchmark.
+ACF1	Measures first-order autocorrelation in forecast errors.
+
+Lower RMSE, MAE, MAPE, and MASE values generally indicate better forecasting performance.
+
+ACF1 provides additional information about remaining temporal dependence and is not a direct measure of forecast accuracy.
+
+The 2025 testing dataset is not used to estimate the models.
+
+Key Findings
+1. Weekly Collision Patterns
+
+Friday recorded the highest average daily collision count, while Sunday recorded the lowest.
+
+This indicates that collision frequency varies across the weekly calendar.
+
+2. Weekday Versus Weekend Differences
+
+Weekdays recorded approximately 280 daily collisions, compared with approximately 264 on weekends.
+
+This represents approximately 6% higher average collision frequency on weekdays.
+
+These findings may be relevant to transportation planning, although additional traffic exposure data would be required to investigate the underlying causes.
+
+3. Forecasting Model Performance
+
+The preliminary model comparison identified Full TSLM as the strongest-performing forecasting specification.
+
+The reported results were:
+
+Model	RMSE	MAPE
+Full TSLM	26.0	8.74%
+ARIMAX	26.2	8.98%
+Seasonal Naïve	46.56	To be verified
+
+Full TSLM produced the lowest reported RMSE among the evaluated models.
+
+The results suggest that incorporating trend, weekly indicators, and annual seasonal information can improve forecasting performance.
+
+Final figures should be regenerated from the completed model comparison code before submission.
+
+4. Road-User Injury Analysis
+
+The injury analysis identified differences in the distribution of reported injuries among road-user categories.
+
+Motor vehicle occupants: 525,141 injuries.
+Pedestrians: 133,942 injuries.
+Cyclists: 64,606 injuries.
+
+This demonstrates that collision frequency and injury outcomes provide different perspectives on traffic safety.
+
+5. An Important Research Insight
+
+A more complex forecasting model does not automatically produce better predictions.
+
+The Full TSLM model performed better than several more complex specifications during the 2025 testing period.
+
+This finding highlights the importance of evaluating models using previously unseen observations rather than relying exclusively on model fit or complexity.
+
+Stakeholder Implications
+
+The project provides information that may be useful to transportation and public safety stakeholders.
+
+Potential applications include:
+
+Identifying recurring periods of higher collision frequency.
+Supporting transportation safety planning.
+Informing discussions about traffic monitoring resources.
+Providing a baseline for future collision forecasting research.
+Identifying opportunities to incorporate additional environmental and transportation variables.
+
+The findings should not be interpreted as proof that a particular day or season causes collisions.
+
+They provide historical evidence that may support further investigation and planning.
+
+Model Limitations
+
+Several limitations should be considered when interpreting the results.
+
+Data Limitations
+
+The analysis relies on police-reported motor vehicle collision records. Some incidents may not be reported or included in the dataset.
+
+Testing Period
+
+The models were evaluated using one testing year, 2025.
+
+Additional testing across multiple years would provide stronger evidence about forecasting reliability.
+
+Explanatory Variables
+
+The current models primarily incorporate historical collision counts and calendar information.
+
+Additional variables could improve the analysis, including:
+
+Weather conditions.
+Traffic volume.
+Public holidays.
+Special events.
+Road construction.
+Transportation infrastructure characteristics.
+Interpretation Limitations
+
+The analysis identifies statistical patterns and associations. It does not establish causal relationships between travel behavior and collision frequency.
+
+Future Improvements
+
+Future work could expand the analysis by:
+
+Incorporating weather and traffic-volume information.
+Examining collision severity and injury outcomes separately.
+Evaluating forecasting performance across multiple testing years.
+Investigating changes in collision frequency by borough.
+Comparing additional forecasting methods.
+Developing an interactive Shiny application.
+Proposed Shiny Application
+
+A potential extension of the project is an interactive application that allows NYC residents to submit information about traffic incidents that may not appear in the existing dataset.
+
+Submitted reports would need to be reviewed and verified before being incorporated into a supplementary research dataset.
+
+This application could provide an additional source of information for future traffic safety research.
+
+Research and Scholarly References
+
+The project should incorporate at least three credible scholarly sources to support the theoretical framework, exploratory analysis, forecasting methodology, and interpretation of results.
+
+Suggested methodological references include:
+
+Hyndman, R. J., & Athanasopoulos, G. Forecasting: Principles and Practice. OTexts. https://otexts.com/fpp3/
+Box, G. E. P., Jenkins, G. M., Reinsel, G. C., & Ljung, G. M. Time Series Analysis: Forecasting and Control. Wiley.
+Makridakis, S., Spiliotis, E., & Assimakopoulos, V. (2020). The M4 Competition: 100,000 time series and 61 forecasting methods. International Journal of Forecasting, 36(1), 54–74. https://doi.org/10.1016/j.ijforecast.2019.04.014
+
+These sources provide theoretical and methodological support for time-series forecasting and model evaluation.
+
+Additional scholarly literature should be incorporated where relevant to urban traffic safety and collision patterns.
+
+Reproducibility and Execution
+Requirements
+
+The project uses R and the following primary packages:
+
+tidyverse
+fpp3
+lubridate
+scales
+patchwork
+janitor
+readr
+Running the Project
+
+Execute the files in the following order:
+
+Step 1: Download the raw data
+
+r
+source("00_download_raw.R")
+
+
+Step 2: Prepare the daily collision dataset
+
+Open and run:
+
+text
+01_preprocessing.Rmd
+
+
+This produces the processed daily collision dataset.
+
+Step 3: Perform exploratory data analysis
+
+Open and render:
+
+text
+02_eda.Rmd
+
+
+Step 4: Develop forecasting models
+
+Run the forecasting files:
+
+text
+03_ets.qmd
+03_arima.qmd
+03_tslm.qmd
+
+
+These files estimate and evaluate the forecasting specifications.
+
+Step 5: Review the results
+
+Compare the forecast accuracy metrics and visualizations generated from the 2025 testing period.
+
+Confirm that the final model comparison uses the same training and testing datasets for every model.
+
+Team Collaboration
+
+This project was developed collaboratively, with team members contributing to different stages of the analytical lifecycle.
+
+Contributions included:
+
+Data acquisition and preprocessing.
+Exploratory data analysis and visualization.
+ETS forecasting development and evaluation.
+ARIMA and ARIMAX model development.
+TSLM model development.
+Forecast comparison and interpretation.
+Research documentation and presentation development.
+
+The GitHub repository provides evidence of project development, code organization, and collaboration throughout the project lifecycle.
+
+Conclusion
+
+This project demonstrates how time-series analysis and forecasting can be applied to understand historical motor vehicle collision patterns in New York City.
+
+The exploratory analysis identified recurring weekly differences in collision frequency, while the forecasting comparison demonstrated the value of incorporating trend and calendar-based explanatory variables.
+
+Full TSLM emerged as the strongest-performing model in the preliminary 2025 evaluation, achieving a reported RMSE of approximately 26.0 and MAPE of 8.74%.
+
+These findings illustrate how statistical forecasting can provide useful information for transportation planning and public safety research.
+
+Although additional variables and longer testing periods are needed to strengthen the analysis, the project provides a reproducible foundation for future research into NYC motor vehicle collision patterns.
+
+Appendix and Submission Notes
+
+The following materials should be included or linked in the final project submission:
+
+Final GitHub repository link.
+Completed README.md.
+Raw data download script.
+Data preprocessing documentation.
+Exploratory data analysis report.
+ETS forecasting analysis.
+ARIMA and ARIMAX forecasting analysis.
+TSLM forecasting analysis.
+Model comparison results and accuracy tables.
+Forecast visualizations.
+Data quality assessment.
+Three or more scholarly references cited in APA style.
+Appendix containing supplementary figures, diagnostic plots, and additional model results.
+Evidence of team collaboration and GitHub contributions.
+Final presentation slides.
+Shiny application screenshot or demonstration, if included.
+Final Submission Quality Checks
+
+Before submitting, verify the following:
+
+The training period is consistently identified as January 2021 through December 2024.
+The testing period is consistently identified as January 2025 through December 2025.
+All models use the same training and testing observations.
+Forecast accuracy values match the final reproducible R output.
+Data-quality claims are supported by actual checks.
+Research findings are supported by evidence from the dataset, not only model performance scores.
+The discussion explains why the findings matter to stakeholders.
+The conclusion identifies practical implications and future improvements.
+All references are cited consistently in APA style.
+The GitHub repository contains the final code, documentation, and relevant project materials.
+
+Repository: Add your GitHub URL here.
+
+Project: NYC Motor Vehicle Collisions: Time Series Analysis and Forecasting
 
 Contributing factor and vehicle type subseries are pulled separately by grouping on `contributing_factor_vehicle_1` and `vehicle_type_code1`.
 
@@ -48,68 +500,3 @@ Forecasting performance will be evaluated using a chronological training and tes
 
 An inaccurate forecast could lead to inefficient allocation of emergency services, inadequate preparation for periods of elevated collision activity, and misleading assessments of potential automobile insurance exposure. Therefore, the project will emphasize forecasting accuracy, model reliability, and the practical interpretation of the results.
 
----
-
-## Methods
-
-All modeling follows *Forecasting: Principles and Practice* (3rd ed.) using the `fpp3` packages in R.
-
-- **Benchmark:** Seasonal naive (weekly period)
-- **Time series regression (TSLM):** trend, seasonal dummies, and Fourier terms
-- **ARIMA / dynamic regression:** seasonal ARIMA with a weekly (period 7) seasonal component; manual and auto-selected models compared. Dynamic regression with Fourier terms and holiday/weather regressors is a planned extension.
-- **ETS:** applied to aggregated weekly series as an additional comparison
-- **Structural break:** crashes dropped by about half in 2020 and did not recover, so models are trained on post-2020 data only.
-
-**Train/test split (all models):** train on 2021–2024, test on 2025.
-
----
-
-## Repository Structure
-
-```
-R/
-  00_download_raw.R         Downloads the raw crash file (run once)
-  01_preprocessing.Rmd      Cleans raw data and builds the daily series
-  02_eda.Rmd                Exploratory data analysis
-  03_arima.qmd              ARIMA model
-  03_ets.qmd                ETS model
-  03_tslm.qmd               Time series regression model
-  04_model_comparison.qmd   All models scored on the test set (planned)
-  05_final_forecast.qmd     Final forecast and interpretation (planned)
-data/
-  nyc_daily_crashes.csv     Daily crash series (output of 01_preprocessing)
-  raw/                      Raw download (not tracked by Git)
-figures/                    Final figures for the report and presentation
-README.md
-```
-
-## Reproducing the Analysis
-
-1. Run `R/00_download_raw.R` with the working directory set to the project folder (Session > Set Working Directory > To Project Directory). The download is several hundred MB.
-2. Run `R/01_preprocessing.Rmd` to build `data/nyc_daily_crashes.csv`.
-3. Each analysis file loads the daily series with:
-
-```r
-crash_ts <- read.csv("../data/nyc_daily_crashes.csv") |>
-  mutate(day = as.Date(day)) |>
-  as_tsibble(index = day)
-```
-
-Required packages: `fpp3`, `data.table`
-
-Required packages: `fpp3`, `data.table`
----
-
-## Project History
-
-This project originally forecast U.S. private passenger auto insurance loss ratios. Following instructor feedback, the team changed to the NYC collision dataset. The earlier insurance work is preserved on the `insurance-archive` branch.
-
-### References
-
-Hyndman, R. J., & Athanasopoulos, G. (2021). Forecasting: Principles and Practice (3rd ed.). OTexts.
-
-https://otexts.com/fpp3/
-
-## AI Use Disclosure
-
-Claude (Anthropic) was used to help structure the repository, draft data processing code, and work through modeling steps. All code and results were reviewed and modified by the team.
