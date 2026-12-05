@@ -1,5 +1,6 @@
 ---
-title: 'Time Series Linear Model (TSLM): NYC Motor Vehicle Collisions'
+title: 'Forecasting Daily Motor Vehicle Collisions in New York City
+'
 authors: Dana Neuman, Imelda Mendoza, Samuel Scott
 format: html
 date: "2026-11-16"
