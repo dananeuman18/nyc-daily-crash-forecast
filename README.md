@@ -85,6 +85,8 @@ Total	January 2021 – December 2025	1,826
 
 The training period includes the 2024 leap year.
 
+Descriptive context (the historical collision plots and the road-user injury analysis) uses the longer record from July 1, 2012 through December 31, 2025. The 2020 COVID-era reduction in collisions is examined as historical context and is not included in model training. Average daily collisions were about 596 in 2012-2019, 308 in 2020, 275 in 2021-2024, and 234 in 2025.
+
 Data Preparation and Quality Checks
 
 The preprocessing workflow includes:
@@ -227,7 +229,7 @@ The 2025 testing dataset is not used to estimate the models.
 Key Findings
 1. Weekly Collision Patterns
 
-Friday recorded the highest average daily collision count, while Sunday recorded the lowest.
+Friday recorded the highest average daily collision count (about 300 per day), while Sunday recorded the lowest (about 254 per day). Friday averaged about 46 more collisions than Sunday, roughly 18% higher.
 
 This indicates that collision frequency varies across the weekly calendar.
 
@@ -241,20 +243,27 @@ These findings may be relevant to transportation planning, although additional t
 
 3. Forecasting Model Performance
 
-The preliminary model comparison identified Full TSLM as the strongest-performing forecasting specification.
+All models were estimated on the 2021-2024 training data and evaluated on the 2025 testing year. MASE uses one seven-day seasonal naive scaling factor (30.54) from the training data for every model.
 
-The reported results were:
+| Model | RMSE | MAE | MAPE | MASE | RMSE reduction vs fixed benchmark | RMSE reduction vs rolling benchmark |
+|---|---|---|---|---|---|---|
+| Full TSLM | 25.99 | 20.25 | 8.74% | 0.663 | 44.2% | 23.1% |
+| ARIMAX | 26.23 | 20.25 | 8.98% | 0.663 | 43.7% | 22.4% |
+| ETS Additive | 27.66 | 22.01 | 9.62% | 0.721 | 40.6% | 18.2% |
+| ETS Automatic | 28.52 | 22.87 | 9.91% | 0.749 | 38.7% | 15.6% |
+| TSLM Trend-Weekly | 29.38 | 23.00 | 10.35% | 0.753 | 36.9% | 13.1% |
+| ARIMA Automatic | 29.81 | 23.89 | 10.53% | 0.782 | 36.0% | 11.8% |
+| TSLM Trend-Only | 31.35 | 24.96 | 11.21% | 0.817 | 32.7% | 7.2% |
+| Seasonal Naïve (fixed benchmark) | 46.56 | 35.46 | 14.94% | 1.161 | - | - |
 
-Model	RMSE	MAPE
-Full TSLM	26.0	8.74%
-ARIMAX	26.2	8.98%
-Seasonal Naïve	46.56	To be verified
+Full TSLM produced the lowest RMSE and MAPE. ARIMAX was extremely close, so the two models should be regarded as comparable rather than one being superior. All models improved on the fixed seasonal naive benchmark.
 
-Full TSLM produced the lowest reported RMSE among the evaluated models.
+Two seasonal naive benchmarks are reported. The fixed-origin benchmark (RMSE 46.56) repeats the last observed training week (December 25-31, 2024) across all of 2025, like every other model forecasting up to 365 days ahead from one origin. The rolling one-week-ahead benchmark (RMSE 33.80) forecasts each day from the same weekday one week earlier using actual data as it arrives, so it is a more demanding reference. Against it, Full TSLM's improvement is 23.1% rather than 44.2%.
 
-The results suggest that incorporating trend, weekly indicators, and annual seasonal information can improve forecasting performance.
+Prediction intervals from Full TSLM and ARIMAX were reasonably calibrated in 2025: the 80% intervals contained about 87% of days and the 95% intervals about 97%. Intervals from the ETS, ARIMA, and Seasonal Naive models were two to six times wider. Residual autocorrelation remains in the ARIMA-family models, and the ARIMAX (four Fourier terms) Ljung-Box conclusion depends on the degrees-of-freedom adjustment (p = 0.178 without it, 0.045 with it).
 
-Final figures should be regenerated from the completed model comparison code before submission.
+All rankings rest on a single test year.
+
 
 4. Road-User Injury Analysis
 
@@ -264,13 +273,15 @@ Motor vehicle occupants: 525,141 injuries.
 Pedestrians: 133,942 injuries.
 Cyclists: 64,606 injuries.
 
+These totals cover July 2012 through December 2025 (about 72.5%, 18.5%, and 8.9% of the three categories). Average daily collisions fell about 61% between 2012-2019 and 2025, but average daily injuries fell only about 18%, so injuries per 100 collisions rose from about 26 to about 55. Changes in reporting may explain part of this shift, so it does not by itself show that collisions became more severe.
+
 This demonstrates that collision frequency and injury outcomes provide different perspectives on traffic safety.
 
 5. An Important Research Insight
 
 A more complex forecasting model does not automatically produce better predictions.
 
-The Full TSLM model performed better than several more complex specifications during the 2025 testing period.
+In the 2025 testing period, the models that used weekday and annual seasonal information outperformed the seasonal naive benchmark and the automatically selected ARIMA and ETS models. The more complex ARIMAX model did not improve on the simpler Full TSLM.
 
 This finding highlights the importance of evaluating models using previously unseen observations rather than relying exclusively on model fit or complexity.
 
@@ -280,7 +291,8 @@ The project provides information that may be useful to transportation and public
 
 Potential applications include:
 
-Identifying recurring periods of higher collision frequency.
+Identifying recurring periods of higher collision frequency, such as Fridays compared with Sundays.
+Communicating forecast uncertainty with prediction intervals instead of a single number.
 Supporting transportation safety planning.
 Informing discussions about traffic monitoring resources.
 Providing a baseline for future collision forecasting research.
@@ -329,8 +341,20 @@ Examining collision severity and injury outcomes separately.
 Evaluating forecasting performance across multiple testing years.
 Investigating changes in collision frequency by borough.
 Comparing additional forecasting methods.
-Developing an interactive Shiny application.
-Proposed Shiny Application
+Extending the interactive Shiny dashboard (see below).
+Interactive Shiny Dashboard
+
+The project includes an interactive forecasting and communication dashboard, deployed at https://pqqjw7-imelda-mendoza.shinyapps.io/nyc-collision-forecasting/. It lets non-technical users explore collision history and forecasts without running R code. Users can:
+
+Choose the historical date range and one or more boroughs.
+Select models, including a Seasonal Naive benchmark and the number of annual Fourier pairs (K) used by Full TSLM.
+Set the training cutoff, validation period, forecast horizon, and 80% and 95% prediction intervals.
+Compare validation accuracy, including each model's improvement over the benchmark, and inspect residual diagnostics.
+Run a rolling-origin backtest to see whether model rankings hold across several validation windows.
+
+The dashboard models each borough separately and evaluates on a user-selected validation window, so its error figures are not comparable to the city-wide 2025 results above.
+
+Proposed Extension: Community Incident Reports
 
 A potential extension of the project is an interactive application that allows NYC residents to submit information about traffic incidents that may not appear in the existing dataset.
 
