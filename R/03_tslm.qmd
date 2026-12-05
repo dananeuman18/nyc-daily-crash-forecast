@@ -15,7 +15,7 @@ This project examines daily motor vehicle collisions in New York City using time
 
 The analysis evaluates Seasonal Naïve, Exponential Smoothing (ETS), Autoregressive Integrated Moving Average (ARIMA), ARIMA with explanatory variables (ARIMAX), and Time Series Linear Models (TSLM).
 
-Forecast performance is evaluated using a chronological training and testing design. Observations from 2012 through 2024 are used for model estimation, while 2025 is reserved for out-of-sample evaluation.
+Forecast performance is evaluated using a chronological training and testing design. The analysis uses three clearly separated periods: historical context (July 1, 2012 - December 31, 2025), training (January 1, 2021 - December 31, 2024), and testing (January 1, 2025 - December 31, 2025). Only the training period is used for model estimation, and 2025 is reserved for out-of-sample evaluation. The 2020 COVID-era reduction in collisions is examined as historical context and is not included in model training.
 
 # 2. Data Preparation and Data Quality
 
@@ -28,6 +28,15 @@ library(lubridate)
 library(scales)
 library(patchwork)
 library(janitor)
+
+# Set global chunk options
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 10,
+  fig.height = 6
+)
 ```
 
 ## 2.2 Import the Dataset
@@ -43,17 +52,156 @@ data_dir <- c("../data", "data", "nyc-daily-crash-forecast/data") |>
 stopifnot("nyc_daily_crashes.csv not found; set the working directory to the project folder" = !is.na(data_dir))
 fig_dir <- file.path(dirname(data_dir), "figures")
 
-crash_ts <- readr::read_csv(
+# Create figures folder if it does not exist
+dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
+
+# Import processed daily collision dataset
+crash_raw <- read_csv(
   file.path(data_dir, "nyc_daily_crashes.csv"),
   show_col_types = FALSE
-) |>
-  mutate(day = as.Date(day)) |>
-  as_tsibble(index = day) |>
-  fill_gaps(.full = TRUE) |>
+)
+
+# Check required columns
+stopifnot(
+  all(c("day", "crashes") %in% names(crash_raw))
+)
+
+# Prepare historical daily time series
+crash_ts <- crash_raw |>
+  mutate(
+    day = as.Date(day),
+    crashes = as.numeric(crashes)
+  ) |>
+  filter(
+    day >= as.Date("2012-07-01"),
+    day <= as.Date("2025-12-31")
+  ) |>
+  arrange(day)
+
+# Check for duplicate dates
+stopifnot(
+  "Duplicate dates detected in processed dataset." =
+    anyDuplicated(crash_ts$day) == 0
+)
+
+# Complete missing calendar dates
+crash_ts <- crash_ts |>
+  complete(
+    day = seq.Date(
+      from = min(day),
+      to = max(day),
+      by = "day"
+    ),
+    fill = list(crashes = 0)
+  ) |>
   mutate(
     crashes = replace_na(crashes, 0)
-  )
+  ) |>
+  as_tsibble(index = day)
+
+# Inspect the dataset
+glimpse(crash_ts)
+
+# Verify date range
+range(crash_ts$day)
+
+# Count observations
+nrow(crash_ts)
+
+# Check missing values
+sum(is.na(crash_ts$crashes))
+
+# Check duplicate dates
+anyDuplicated(crash_ts$day)
 ```
+```{r}
+#| label: historical-covid-analysis
+#| fig-cap: "Figure 1. Historical Daily NYC Collisions, 2012–2025, highlighting 2020."
+
+# Daily collisions, with 2020 highlighted
+historical_plot <- crash_ts |>
+  as_tibble() |>
+  ggplot(aes(x = day, y = crashes)) +
+  annotate(
+    "rect",
+    xmin = as.Date("2020-01-01"), xmax = as.Date("2020-12-31"),
+    ymin = -Inf, ymax = Inf,
+    fill = "red", alpha = 0.15
+  ) +
+  geom_line(color = "steelblue", linewidth = 0.3) +
+  annotate(
+    "text",
+    x = as.Date("2020-07-01"),
+    y = Inf,
+    label = "2020",
+    color = "red",
+    vjust = 1.5,
+    size = 4
+  ) +
+  labs(
+    title = "Historical NYC Motor Vehicle Collision Trends",
+    subtitle = "Daily collision counts, July 2012–December 2025 (2020 highlighted)",
+    x = "Year",
+    y = "Daily Collision Count"
+  )
+
+historical_plot
+
+# Save historical plot
+ggsave(
+  file.path(fig_dir, "historical_covid_collision_trend.png"),
+  historical_plot,
+  width = 11,
+  height = 6,
+  dpi = 300
+)
+```
+```
+
+**Table 1. Average daily collisions by period.** The 2020 disruption and the lower post-2020 level are why model training begins in 2021.
+
+```{r}
+#| label: period-average-table
+period_table <- crash_ts |>
+  as_tibble() |>
+  mutate(
+    period = case_when(
+      day <= as.Date("2019-12-31") ~ "2012-2019",
+      day <= as.Date("2020-12-31") ~ "2020",
+      day <= as.Date("2024-12-31") ~ "2021-2024",
+      TRUE ~ "2025"
+    ),
+    role = recode(
+      period,
+      "2012-2019" = "Pre-pandemic baseline",
+      "2020" = "Pandemic disruption",
+      "2021-2024" = "Post-disruption period (model training)",
+      "2025" = "Most recent year (forecasting test)"
+    )
+  ) |>
+  group_by(period, role) |>
+  summarise(
+    days = n(),
+    average_daily_collisions = round(mean(crashes), 1),
+    .groups = "drop"
+  ) |>
+  mutate(
+    pct_of_baseline = round(
+      average_daily_collisions /
+        average_daily_collisions[period == "2012-2019"] * 100,
+      1
+    )
+  )
+
+knitr::kable(
+  period_table,
+  col.names = c("Period", "Role", "Days", "Average daily collisions", "% of 2012-2019 baseline")
+)
+```
+
+Average daily collisions fell from about 596 in 2012-2019 to about 308 in 2020 (52% of the baseline), and stayed lower afterward: about 275 in 2021-2024 and about 234 in 2025 (39% of the baseline). The 2012-2019 baseline and the 2020 disruption are historical context only and are not used to train the models.
+
+
 
 ```{r}
 #| label: inspect-crash-ts-initial
@@ -84,9 +232,9 @@ nrow(crash_ts)
 
 The prepared daily collision dataset contains 4,932 observations covering July 1, 2012, through December 31, 2025. Data quality checks identified no missing collision counts and no duplicate dates after daily aggregation and completion of the calendar time index.
 
-The training dataset contains 4,567 daily observations covering July 2012 through December 2024, while the testing dataset contains 365 observations covering the full 2025 calendar year.
+The training dataset contains 1,461 daily observations covering January 1, 2021 through December 31, 2024, while the testing dataset contains 365 observations covering January 1 through December 31, 2025. The historical context period (July 1, 2012 - December 31, 2025) is used only for descriptive plots and summaries; the 2020 COVID-era reduction appears in that context and is excluded from model training.
 
-The weekday distribution is relatively balanced, with 652 or 653 observations for each day of the week. This provides sufficient historical coverage to investigate recurring weekly patterns and develop forecasting models.
+The weekday distribution is relatively balanced, with 208 or 209 training observations for each day of the week. This provides sufficient historical coverage to investigate recurring weekly patterns and develop forecasting models.
 
 ## 2.3 Convert Dates and Prepare Daily Observations
 
@@ -195,6 +343,7 @@ The weekday variable identifies recurring weekly patterns.
 
 ```{r}
 #| label: weekday-avg-chart
+#| fig-cap: "Figure 2. Average Daily Collisions by Weekday."
 weekday_avg <- train |>
   as_tibble() |>
   group_by(weekday) |>
@@ -214,7 +363,7 @@ weekday_chart <- ggplot(
   ) +
   labs(
     title = "Average NYC Daily Collisions by Weekday",
-    subtitle = "Training period: July 2012–December 2024",
+    subtitle = "Training period: January 2021–December 2024",
     x = "Day of the Week",
     y = "Average Daily Collisions"
   ) 
@@ -229,6 +378,8 @@ The weekday analysis reveals noticeable differences in daily motor vehicle colli
 Friday recorded the highest average number of daily collisions, at approximately 300.3, followed by Thursday at 280.2 and Wednesday at 275. Monday and Tuesday tail weekday collisions with recorded averages of 271.3 and 271.4, respectively.
 
 Weekend collision averages were comparatively lower. Saturday recorded approximately 273.3 daily collisions, while Sunday had the lowest average, at 254.3.
+
+**Friday versus Sunday.** The widest weekday gap is between Friday (300.3) and Sunday (254.3): Friday averaged about 46 more collisions per day, or roughly 18% more than Sunday. Saturday, by contrast, is close to the Monday through Wednesday level, so the busiest and quietest days of the week differ materially.
 
 These findings suggest that collision frequency varies systematically throughout the week. Higher average collision counts toward the end of the workweek may be associated with commuting activity, traffic exposure, and changes in travel behavior. Lower Sunday averages may reflect differences in overall traffic volume and travel patterns.
 
@@ -266,6 +417,7 @@ weekday_weekend
 
 ```{r}
 #| label: weekday-weekend-chart
+#| fig-cap: "Figure 3. Weekday Versus Weekend Collision Comparison."
 weekday_weekend_chart <- ggplot(
   weekday_weekend,
   aes(x = day_type, y = average_crashes)
@@ -368,7 +520,7 @@ train |>
 
 The KPSS stationarity test was conducted to evaluate whether the daily motor vehicle collision time series exhibited stationary behavior during the training period (January 2021–December 2025).
 
-The test produced a KPSS statistic of 28.927 and a p-value of 0.01. Since the p-value is below the 0.05 significance level, the null hypothesis of stationarity is rejected. This indicates that the collision time series exhibits non-stationary characteristics.
+The test produced a KPSS statistic of 6.855 and a p-value of 0.01. Since the p-value is below the 0.05 significance level, the null hypothesis of stationarity is rejected. This indicates that the collision time series exhibits non-stationary characteristics.
 
 Additional differencing tests were conducted to determine the appropriate transformation for ARIMA modeling. The regular differencing test recommended one difference (ndiffs = 1), while the seasonal differencing test recommended zero seasonal differences (nsdiffs = 0).
 
@@ -419,9 +571,9 @@ ets_accuracy
 
 Two exponential smoothing specifications were evaluated using the 2025 testing period: an additive ETS model and an automatically selected ETS model.
 
-The results indicate that the automatic ETS model achieved better forecasting performance across all three reported accuracy measures. ETS Automatic produced an RMSE of 28.5, an MAE of 22.9, and a MAPE of approximately 9.91%. In comparison, ETS Additive produced an RMSE of 27.7, an MAE of 22.0, and a MAPE of approximately 9.62%.
+The additive ETS model achieved slightly better forecasting performance on all three reported accuracy measures (RMSE 27.7 versus 28.5, MAE 22.0 versus 22.9, MAPE 9.62% versus 9.91%). The automatic procedure selected an ETS(A,N,A) structure, which has no trend component.
 
-The ETS additive model had a reduction of RMSE by approximately 1 crash in juxtaposition to the automatic ETS model. This suggests that the additive  exponential smoothing structure represents the underlying collision patterns more effectively than the automatic ETS model.
+The RMSE difference is small (about 3%), so the two ETS models performed similarly. Comparisons across all models are collected once, in Table 2 (Section 10), rather than repeated for each model.
 
 Overall, ETS Additive is slightly stronger forecasting model among the two exponential smoothing specifications evaluated. However, its performance must also be compared with the Seasonal Naïve, ARIMA, ARIMAX, and TSLM models before selecting the final forecasting model.
 
@@ -435,13 +587,13 @@ accuracy(ets_fc, test) |>
 
 Further evaluation of the ETS models indicates that ETS Additive outperformed ETS Automatic across the reported forecast accuracy measures.
 
-ETS Additive produced a mean error of 4.73, compared with 6.80 for ETS Automatic, suggesting that the automatic specification had less systematic forecast bias. Its mean percentage error  was also lower, at 0.567%, compared with 1.47% for the automatic model.
+ETS Additive produced a mean error of 4.73, compared with 6.80 for ETS Automatic, suggesting that the additive specification had less systematic forecast bias. Its mean percentage error  was also lower, at 0.567%, compared with 1.47% for the automatic model.
 
 The first-order autocorrelation of forecast errors was 0.384 for ETS Automatic and 0.366 for ETS Additive. The positive values suggest that some temporal dependence remains unexplained.
 
 The MASE and RMSSE measures returned undefined values (NaN) and therefore cannot be used for this comparison without further investigation.
 
-Overall, ETS Additive provides better out-of-sample forecasting performance than ETS Additive. However, the remaining autocorrelation suggests that models incorporating additional temporal dependencies, such as ARIMA and ARIMAX, should also be evaluated.
+Overall, ETS Additive provides better out-of-sample forecasting performance than ETS Automatic. However, the remaining autocorrelation suggests that models incorporating additional temporal dependencies, such as ARIMA and ARIMAX, should also be evaluated.
 
 ```{r}
 #| label: check-train-scaling
@@ -523,11 +675,11 @@ The fitted model incorporated autoregressive, moving-average, and seasonal movin
 
 The forecasting evaluation produced an RMSE of 29.8, an MAE of 23.9, a MAPE of approximately 10.5%, and a MASE of 0.782.
 
-When compared with ETS Automatic, the ARIMA model produced slightly higher RMSE, MAE, MAPE, and MASE values. Therefore, ETS Additive demonstrated marginally better forecasting accuracy during the 2025 testing period.
+Comparisons of this model's RMSE, MAE, MAPE, and MASE with the other models are presented once, in the comprehensive comparison table in Section 10 (Table 2), rather than repeated here.
 
 However, ARIMA Automatic recorded a lower first-order autocorrelation value (ACF1 = 0.357) than ETS Additive (ACF1 = 0.366). This suggests that ARIMA captured some short-term temporal dependence slighty more effectively, although positive residual autocorrelation remains.
 
-Overall, both models provide useful forecasting benchmarks. ETS Additive currently has the stronger out-of-sample accuracy, but the ARIMAX and TSLM models must also be evaluated before selecting the final forecasting model.
+Overall, ARIMA provides a useful forecasting benchmark, but its residual autocorrelation indicates room for improvement. The ARIMAX and TSLM models are evaluated next, and all models are compared in Section 10.
 
 ## 7.2 ARIMA Residual Diagnostics
 
@@ -539,17 +691,30 @@ arima_auto |>
 
 ```{r}
 #| label: arima-ljung-box
-arima_auto |>
-  augment() |>
-  features(.innov, ljung_box, lag = 14, dof = 6
-  )
+# Number of estimated ARMA parameters in the fitted model
+arma_params_auto <- arima_auto |>
+  tidy() |>
+  filter(grepl("^(ar|ma|sar|sma)[0-9]+$", term)) |>
+  nrow()
+
+# Ljung-Box test without and with the degrees-of-freedom adjustment
+bind_rows(
+  arima_auto |>
+    augment() |>
+    features(.innov, ljung_box, lag = 14, dof = 0) |>
+    mutate(dof = 0, adjustment = "None"),
+  arima_auto |>
+    augment() |>
+    features(.innov, ljung_box, lag = 14, dof = arma_params_auto) |>
+    mutate(dof = arma_params_auto, adjustment = "ARMA parameters")
+)
 ```
 
 ### Interpretation: ARIMA Residual Diagnostics
 
 The Ljung-Box test was conducted to determine whether significant autocorrelation remained in the residuals of the automatic ARIMA model.
 
-The test produced a Ljung-Box statistic of 31.1 and a p-value below 0.000135. At the 5% significance level, the null hypothesis of no residual autocorrelation is rejected.
+The test (14 lags) produced a Ljung-Box statistic of 31.1. The fitted model, ARIMA(0,1,2)(0,0,2)[7], estimated four ARMA parameters (two moving-average and two seasonal moving-average terms), and the standard adjustment subtracts these from the degrees of freedom. With no adjustment (dof = 0) the p-value is 0.005, and with the adjustment (dof = 4) it is 0.0006. At the 5% significance level the null hypothesis of no residual autocorrelation is rejected under either choice, so this conclusion does not depend on the adjustment.
 
 This indicates that the automatic ARIMA model has not fully captured the temporal dependence present in the daily motor vehicle collision series.
 
@@ -653,23 +818,36 @@ arimax_model |>
 
 ```{r}
 #| label: arimax-ljung-box
-arimax_model |>
-  augment() |>
-  features(.innov, ljung_box, lag = 14, dof = 0
-  )
+# Number of estimated ARMA parameters in the fitted model
+arma_params <- arimax_model |>
+  tidy() |>
+  filter(grepl("^(ar|ma|sar|sma)[0-9]+$", term)) |>
+  nrow()
+
+# Ljung-Box test without and with the degrees-of-freedom adjustment
+bind_rows(
+  arimax_model |>
+    augment() |>
+    features(.innov, ljung_box, lag = 14, dof = 0) |>
+    mutate(dof = 0, adjustment = "None"),
+  arimax_model |>
+    augment() |>
+    features(.innov, ljung_box, lag = 14, dof = arma_params) |>
+    mutate(dof = arma_params, adjustment = "ARMA parameters")
+)
 ```
 
 ### Interpretation: ARIMAX Residual Diagnostics
 
 The Ljung-Box test was conducted to evaluate whether significant autocorrelation remained in the residuals of the ARIMAX forecasting model.
 
-The test produced a Ljung-Box statistic of 18.7 with a p-value of 0.178. At the 5% significance level, the null hypothesis of no residual autocorrelation is not rejected.
+The test (14 lags) produced a Ljung-Box statistic of 18.7. Whether this indicates remaining autocorrelation depends on how the degrees of freedom are handled. With no adjustment (dof = 0), the p-value is 0.178 and the null hypothesis of no residual autocorrelation is not rejected at the 5% level. The standard practice is to subtract the number of estimated ARMA parameters from the degrees of freedom; this model estimated four (two autoregressive, one moving-average, and one seasonal moving-average term), and with that adjustment the p-value is 0.045, which is borderline and rejects the null at the 5% level.
 
-This indicates that the ARIMAX model has captured the temporal dependencies in the daily motor vehicle collision series.
+The conclusion therefore changes with the adjustment: the unadjusted test finds no significant autocorrelation, while the adjusted test finds weak evidence of some. The adjusted version is the more appropriate test, so the ARIMAX residuals should be regarded as only borderline free of autocorrelation, not as having fully captured the temporal dependence in the daily collision series. The first-order autocorrelation of the forecast errors (ACF1 = 0.322) also remains positive.
 
-Compared with the automatic ARIMA model, the ARIMAX model produced a lower Ljung-Box statistic. This may suggest that incorporating trend, weekday indicators, and annual Fourier terms accounts for some additional temporal structure. 
+Compared with the automatic ARIMA model, whose Ljung-Box statistic is 31.1, the ARIMAX model produced a lower statistic. This suggests that incorporating trend, weekday indicators, and annual Fourier terms accounts for additional temporal structure, but not all of it.
 
-Overall, the residual diagnostics suggest that the explanatory variables provide additional modeling information.
+This section uses the ARIMAX variant with four Fourier terms. The ARIMAX variant used in the model comparison (Section 10) has ten Fourier terms (five harmonic pairs) and shows significant residual autocorrelation under either choice (p = 0.038 without adjustment, p = 0.006 with it).
 
 ## 8.4 ARIMAX Forecasts
 
@@ -711,13 +889,11 @@ The ARIMAX model was evaluated using the 2025 testing period to determine whethe
 
 The model achieved an RMSE of 26.3, an MAE of 20.2, a MAPE of approximately 8.83%, and a MASE of 0.663.
 
-Compared with ETS Additive and ARIMA Automatic, ARIMAX produced higher forecasting errors across all four accuracy measures. This indicates that incorporating a linear trend, weekday indicators, and annual Fourier terms did not improve out-of-sample forecasting accuracy during the evaluation period.
+Incorporating a linear trend, weekday indicators, and annual Fourier terms lowered forecasting errors relative to the ARIMA model without explanatory variables. The full cross-model comparison is in Table 2 (Section 10).
 
 However, ARIMAX recorded an ACF1 value of 0.322, which was lower than the corresponding values for ETS Additive (0.366) and ARIMA Automatic (0.357). This suggests that the ARIMAX forecast errors exhibited less first-order autocorrelation.
 
-These findings demonstrate that improvements in residual dependence do not necessarily result in better forecasting accuracy.
-
-Overall, ARIMAX demonstrates the strongest out-of-sample forecasting performance among the three models evaluated.
+Overall, ARIMAX improves on the ARIMA model on both forecast error and first-order residual autocorrelation. Its standing relative to all other models is summarized in Section 10.
 
 
 # 9. TSLM Forecasting Models
@@ -788,7 +964,7 @@ The Trend-Only Time Series Linear Model was developed to examine the relationshi
 
 The model achieved an RMSE of 31.4, an MAE of 25.0, a MAPE of approximately 11.2%, and a MASE of 0.817 during the 2025 testing period.
 
-When compared with the previously evaluated models, Trend-Only TSLM was outperformed by all previous. 
+Its comparison with the other models is given in Table 2 (Section 10); this simple specification is a baseline for the richer TSLM models that follow.
 
 The model also recorded an ACF1 value of 0.420, indicating substantial positive first-order autocorrelation in its forecast errors. This suggests that a linear time trend alone does not adequately capture all temporal patterns in daily collision frequency.
 
@@ -858,7 +1034,7 @@ The second TSLM specification incorporated a linear trend and weekday indicators
 
 The model achieved an RMSE of 29.44, an MAE of 23.0, a MAPE of approximately 10.3%, and a MASE of 0.753 during the 2025 testing period.
 
-Compared with the Trend-Only TSLM model, the inclusion of weekday indicators resulted in lower forecasting errors across all four accuracy measures. RMSE decreased from 31.4 to 29.44, indicating that the additional explanatory variables improved out-of-sample forecasting performance.
+Including weekday indicators lowered forecasting errors relative to the Trend-Only model on all four accuracy measures (Table 2), indicating that the weekly pattern improved out-of-sample forecasting performance.
 
 The model recorded an ACF1 value of 0.450, which was higher than the Trend-Only model's value of 0.420. This suggests an increase in first-order residual autocorrelation, although substantial temporal dependence remains.
 
@@ -924,11 +1100,11 @@ The full Time Series Linear Model incorporated a linear trend, weekday indicator
 
 The model achieved an RMSE of 26.0, an MAE of 20.3, a MAPE of approximately 8.74%, and a MASE of 0.663 during the 2025 testing period.
 
-Compared with the other TSLM specifications, the full model outperformed Trend-Weekly TSLM and Trend-Only TSLM. This indicates that incorporating annual Fourier terms improved forecasting accuracy, and it accounts for the variations in the time series data.
+Table 2 shows that the full model had lower errors than both the Trend-Weekly and Trend-Only specifications, indicating that the annual Fourier terms improved forecasting accuracy in the 2025 test year.
 
 The full TSLM recorded an ACF1 value of 0.294, indicating lower first-order forecast-error autocorrelation than the other two TSLM specifications.
 
-Overall, the findings suggest that a full TSLM specification provided more accurate forecasts than the more weekly TSLM and trend-only TSLM during the 2025 evaluation period. This demonstrates that additional explanatory variables significantly improves out-of-sample forecasting performance.
+Overall, the findings suggest that a full TSLM specification provided more accurate forecasts than the more weekly TSLM and trend-only TSLM during the 2025 evaluation period. This suggests that the additional explanatory variables improved out-of-sample forecasting performance in this test year.
 
 # 10. Model Comparison
 All forecasting models are evaluated using the same testing period. This provides a consistent basis for comparing their predictive performance.
@@ -1007,10 +1183,111 @@ Although Seasonal Naïve recorded the lowest ACF1 value of 0.143, it produced th
 
 Overall, TSLM_Full was selected as the best forecasting model because it consistently achieved the lowest errors across the four principal accuracy measures. These results suggest that the linear model structure with Fourier terms with daily period captured the historical patterns in daily NYC motor vehicle collisions more effectively than the other models during the 2025 evaluation period.
 
+### 10.4b Benchmark Calculation
+
+Two seasonal naive benchmarks are reported, and they answer different questions.
+
+- **Fixed-origin seasonal naive (the main benchmark).** The `SNAIVE` model is fit once on the 2021-2024 training data. It takes the last observed week of the training set (December 25-31, 2024) and repeats those seven values across all of 2025. Its RMSE is the square root of the mean squared difference between each 2025 actual and this repeated week. Like every other model in the comparison, it forecasts up to 365 days ahead from a single origin and never sees 2025 data. Because it is anchored to a low-collision holiday week, it is a deliberately weak reference.
+- **Rolling one-week-ahead seasonal naive.** The forecast for each 2025 day is the actual count from the same weekday one week earlier, so the forecast is continually updated with observed data (for example, the forecast for Monday, January 13, is the actual count for Monday, January 6). Its RMSE is computed in the same way across the 365 days of 2025. This is an easier forecasting task than the other models face, because it only looks one week ahead and uses 2025 actuals as they arrive, so it is a demanding reference rather than a like-for-like competitor.
+
+```{r}
+#| label: benchmark-comparison
+# Benchmark 1: fixed-origin seasonal naive (the SNAIVE model in `fits`)
+fixed_benchmark <- final_accuracy |>
+  filter(.model == "Seasonal_Naive") |>
+  pull(RMSE)
+
+# Benchmark 2: rolling one-week-ahead seasonal naive
+rolling_benchmark <- bind_rows(train, test) |>
+  as_tibble() |>
+  arrange(day) |>
+  mutate(rolling_forecast = lag(crashes, 7)) |>
+  filter(day >= as.Date("2025-01-01"), day <= as.Date("2025-12-31")) |>
+  summarise(
+    RMSE = sqrt(mean((crashes - rolling_forecast)^2)),
+    MAE = mean(abs(crashes - rolling_forecast)),
+    MAPE = mean(abs((crashes - rolling_forecast) / crashes)) * 100
+  )
+
+benchmark_summary <- tibble(
+  Benchmark = c("Fixed-origin seasonal naive (365 days ahead)",
+                "Rolling seasonal naive (1 week ahead)"),
+  RMSE = c(fixed_benchmark, rolling_benchmark$RMSE)
+)
+
+knitr::kable(benchmark_summary, digits = 2)
+
+# Percent RMSE reduction of each model against each benchmark
+final_accuracy |>
+  filter(.model != "Seasonal_Naive") |>
+  transmute(
+    Model = .model,
+    RMSE = round(RMSE, 2),
+    `Reduction vs fixed benchmark (%)` = round((fixed_benchmark - RMSE) / fixed_benchmark * 100, 1),
+    `Reduction vs rolling benchmark (%)` = round((rolling_benchmark$RMSE - RMSE) / rolling_benchmark$RMSE * 100, 1)
+  ) |>
+  knitr::kable()
+```
+
+Both benchmarks use the same 2025 test days and the same RMSE definition. Measured against the fixed-origin benchmark, the models show large reductions; against the rolling benchmark the reductions are smaller, because that benchmark is allowed to update weekly. The rolling benchmark is shown for context only and is not one of the six forecasting models.
+
+### 10.4c Comprehensive Model Comparison
+
+Table 2 is the single place where all models are compared. It combines the six core models with the Trend-Only and Trend-Weekly TSLM specifications and reports percent RMSE reduction against both seasonal naive benchmarks defined in Section 10.4b. A negative value against the rolling benchmark means the model was less accurate than that benchmark.
+
+```{r}
+#| label: comprehensive-comparison-table
+comprehensive_table <- bind_rows(final_accuracy, accuracy_trend, accuracy_seasonal) |>
+  distinct(.model, .keep_all = TRUE) |>
+  mutate(
+    `RMSE reduction vs fixed benchmark (%)` =
+      (fixed_benchmark - RMSE) / fixed_benchmark * 100,
+    `RMSE reduction vs rolling benchmark (%)` =
+      (rolling_benchmark$RMSE - RMSE) / rolling_benchmark$RMSE * 100
+  ) |>
+  arrange(RMSE) |>
+  transmute(
+    Model = gsub("_", " ", .model),
+    RMSE = round(RMSE, 2),
+    MAE = round(MAE, 2),
+    MAPE = round(MAPE, 2),
+    MASE = round(MASE, 3),
+    ACF1 = round(ACF1, 3),
+    `RMSE reduction vs fixed benchmark (%)` =
+      round(`RMSE reduction vs fixed benchmark (%)`, 1),
+    `RMSE reduction vs rolling benchmark (%)` =
+      round(`RMSE reduction vs rolling benchmark (%)`, 1)
+  )
+
+knitr::kable(
+  comprehensive_table,
+  caption = "Table 2. All models evaluated on the 2025 test year (trained on January 2021 - December 2024)."
+)
+```
+
 ## 10.5 Plot Forecast Comparisons
 ```{r}
+#| label: best-model-vs-actual
+#| fig-cap: "Figure 4. Best Model (Full TSLM) Forecast Versus Actual 2025 Daily Collisions, with 80% and 95% Prediction Intervals."
+best_model_plot <- fc |>
+  filter(.model == best_model$.model) |>
+  autoplot(crash_ts |> filter_index("2025"), level = c(80, 95)) +
+  labs(
+    title = paste0("Best Model (", gsub("_", " ", best_model$.model), ") Versus Actual 2025 Collisions"),
+    subtitle = "Black line = actual collisions; shaded bands = 80% and 95% prediction intervals",
+    x = "Date",
+    y = "Daily Collisions"
+  )
+
+best_model_plot
+```
+
+Figure 4 presents the model with the lowest 2025 RMSE against what actually happened. The forecast follows the weekly rhythm and the gradual rise and fall through the year, and most observed days fall inside the shaded intervals. The comparison of all six models is kept as a supplementary figure below; its overlapping lines are harder to read, which is why the best model is shown on its own.
+
+```{r}
 #| label: plot-all-forecasts
-autoplot(fc, crash_ts |> 
+#| fig-cap: "Figure 4b. Supplementary: Comparison of Six Forecasting Models During 2025."
+all_models_plot <- autoplot(fc, crash_ts |> 
   filter_index("2025")
 ) + labs(
     title = "Comparison of NYC Daily Collision Forecasts",
@@ -1019,7 +1296,47 @@ autoplot(fc, crash_ts |>
     y = "Daily Collisions",
     color = "Forecast Model"
   ) 
+
+all_models_plot
 ```
+
+
+## 10.6 Forecast Uncertainty and Prediction Intervals
+
+A point forecast is a single best guess for each day, but actual collision counts vary around it. A **prediction interval** gives a range that the actual value is expected to fall within with a stated probability: an 80% interval should contain about 80% of actual days, and a 95% interval about 95%. The shaded bands in Figure 4 are these intervals for the best model. Wider bands mean greater uncertainty, and they describe the spread of individual days, not the uncertainty in the average level.
+
+Intervals are only useful if their stated coverage is close to the observed coverage. The table below checks this on the 2025 test year.
+
+```{r}
+#| label: interval-coverage
+interval_coverage <- fc |>
+  hilo(level = c(80, 95)) |>
+  as_tibble() |>
+  left_join(
+    test |> as_tibble() |> select(day, actual = crashes),
+    by = "day"
+  ) |>
+  group_by(.model) |>
+  summarise(
+    `Observed coverage, 80% interval (%)` =
+      round(mean(actual >= `80%`$lower & actual <= `80%`$upper) * 100, 1),
+    `Observed coverage, 95% interval (%)` =
+      round(mean(actual >= `95%`$lower & actual <= `95%`$upper) * 100, 1),
+    `Average 95% interval width` =
+      round(mean(`95%`$upper - `95%`$lower), 0),
+    .groups = "drop"
+  ) |>
+  arrange(`Average 95% interval width`) |>
+  mutate(.model = gsub("_", " ", .model)) |>
+  rename(Model = .model)
+
+knitr::kable(
+  interval_coverage,
+  caption = "Table 3. Observed coverage of 80% and 95% prediction intervals, 2025."
+)
+```
+
+**Interpretation.** The intervals from Full TSLM and ARIMAX are the narrowest (about 118 collisions wide at 95%) and are reasonably calibrated: they contained about 87% of days at the 80% level and about 97% at the 95% level, somewhat more than the stated probabilities. The ETS, ARIMA, and Seasonal Naive intervals contained 97% to 100% of days, but only because they are two to six times wider, which makes them less useful for planning. Several cautions apply. These results come from one test year. The models leave positive residual autocorrelation (Section 7.2 and Section 8.3), and the intervals assume otherwise, so coverage in other periods could be lower. The regression-based intervals also have roughly constant width and do not widen with the forecast horizon, so they are likely optimistic for forecasts made far ahead. Finally, intervals do not capture structural change: the drop in collisions in 2020 was far outside anything the pre-2020 data would have suggested.
 
 # 11. TSLM Model Explanatory Power
 R-squared measures the proportion of variation explained by a fitted regression model. It is an in-sample measure and should not be confused with out-of-sample forecast accuracy.
@@ -1101,7 +1418,43 @@ These findings provide additional insight into the distribution of traffic-relat
 
 Overall, the findings highlight the importance of considering the safety of all road users when examining motor vehicle collisions in New York City.
 
-## 12.1 Road-User Injury Time Series
+## 12.1 How Injury Outcomes Complement Collision Forecasting
+
+The collision models forecast how many collisions to expect. They say nothing about how serious those collisions are, and injuries add that missing dimension. A collision count measures exposure to crash events, while injury counts measure their human consequences and show which road users bear them. The two should be read together.
+
+The table below relates the two series. Injuries per 100 collisions combines pedestrian, cyclist, and motorist injuries over the same days as the collision counts.
+
+```{r}
+#| label: injuries-per-collision
+injury_rate <- crash_ts |>
+  as_tibble() |>
+  mutate(
+    period = case_when(
+      day <= as.Date("2019-12-31") ~ "2012-2019",
+      day <= as.Date("2020-12-31") ~ "2020",
+      day <= as.Date("2024-12-31") ~ "2021-2024",
+      TRUE ~ "2025"
+    )
+  ) |>
+  group_by(period) |>
+  summarise(
+    days = n(),
+    collisions_per_day = round(sum(crashes) / n(), 1),
+    injuries_per_day = round(sum(ped_injured + cyc_injured + mot_injured, na.rm = TRUE) / n(), 1),
+    injuries_per_100_collisions = round(
+      sum(ped_injured + cyc_injured + mot_injured, na.rm = TRUE) / sum(crashes) * 100, 1
+    ),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  injury_rate,
+  caption = "Table 4. Collisions and injuries by period."
+)
+```
+
+**Interpretation.** Average daily collisions fell by about 61% between 2012-2019 (about 596 per day) and 2025 (about 234 per day), but average daily injuries fell by only about 18% (about 157 to 128 per day). As a result, injuries per 100 collisions roughly doubled, from about 26 to about 55. A forecast of collision counts alone would therefore understate how much injury burden remains. This pattern should be read cautiously: changes in which collisions are reported or recorded could explain part of the shift, so the data do not show by themselves that collisions have become more severe. The practical point is that collision forecasts and injury data answer different questions. Forecasts support planning for expected volume, and injury data, split by pedestrians, cyclists, and motorists, show where the harm falls. Forecasting injuries directly, or applying a recent injury rate to forecast collisions, is a natural extension.
+
 
 ```{r}
 #| label: glimpse-road-user-daily
@@ -1113,6 +1466,7 @@ This analysis provides additional context about the distribution of traffic-rela
 
 ```{r}
 #| label: road-user-chart
+#| fig-cap: "Figure 5. Daily Traffic Injuries by Road-User Category."
 road_user_chart <- road_user_daily |>
   pivot_longer(
     cols = c(
@@ -1245,7 +1599,63 @@ list.files(
 )
 ```
 
-# 14. Conclusion
+```{r}
+#| label: save-report-figures
+# Descriptive file names for slides and sharing
+plots_dir <- fig_dir
+
+report_figures <- list(
+  "historical_daily_collisions.png" = list(historical_plot, 11, 6),
+  "weekday_average.png" = list(weekday_chart, 9, 6),
+  "weekday_weekend.png" = list(weekday_weekend_chart, 9, 6),
+  "best_model_vs_actual_2025.png" = list(best_model_plot, 12, 6.5),
+  "forecast_comparison.png" = list(all_models_plot, 12, 6),
+  "road_user_injuries.png" = list(road_user_chart, 12, 8)
+)
+
+for (name in names(report_figures)) {
+  fig <- report_figures[[name]]
+  ggsave(
+    filename = file.path(plots_dir, name),
+    plot = fig[[1]],
+    width = fig[[2]],
+    height = fig[[3]],
+    dpi = 300,
+    bg = "white"
+  )
+}
+
+list.files(plots_dir, pattern = "\\.png$")
+```
+
+# 14. Stakeholder Implications
+
+The results are most useful when translated into decisions. The table summarizes what each audience can take from the analysis and the limits to keep in mind.
+
+| Stakeholder | What the results suggest | Caution |
+|---|---|---|
+| City traffic-safety and transportation agencies | Collisions follow a stable weekly pattern: Friday averages about 46 more collisions than Sunday (about 18% higher). Safety messaging and operational planning can be concentrated toward the end of the workweek. | The pattern is descriptive and does not show why Fridays are higher. |
+| Police and emergency services | A calendar-based forecast (trend, weekday, and annual seasonality) gave daily errors of about 9% (MAPE 8.7%) in 2025 and beat the weekly-repeat benchmark by 23% to 44% depending on how the benchmark is defined. This supports using forecasts as a planning baseline for expected daily volume. | Individual days vary widely: the 95% interval is about 118 collisions wide, so the forecast describes expected volume, not any single day. |
+| Public health and injury-prevention programs | Injuries per collision have risen even as collisions fell, so declining collision counts should not be read as a matching decline in harm. Pedestrian and cyclist injuries are about 27% of the total. | Reporting practices may have changed over time, so the rise in injuries per collision may not reflect severity alone. |
+| Analysts and decision-makers | Forecast uncertainty should be communicated with intervals, not a single number. Models should be re-estimated regularly, because the level of collisions shifted sharply in 2020 and was lower again in 2025 than in 2021-2024. | Rankings rest on one test year. Full TSLM and ARIMAX were nearly tied, so no single model should be called definitively best. |
+
+Taken together, the analysis supports using a simple, interpretable forecast as a planning aid alongside, not in place of, local knowledge and injury data.
+
+# 15. Interactive Dashboard (Shiny App)
+
+The accompanying Shiny application is an **interactive forecasting and communication dashboard**. Its purpose is to let non-technical users explore collision history and forecasts for themselves, see the uncertainty around those forecasts, and compare models, without needing to run R code. It complements this report: the report documents one fixed, city-wide evaluation, while the dashboard supports exploration.
+
+The dashboard is available at https://pqqjw7-imelda-mendoza.shinyapps.io/nyc-collision-forecasting/ and lets users:
+
+- choose the historical date range and one or more boroughs;
+- select the forecasting models, including a Seasonal Naive benchmark, and the number of annual Fourier pairs (K) used by the Full TSLM model;
+- set the training cutoff, validation period, forecast horizon, and 80% and 95% prediction intervals;
+- compare validation accuracy, including each model's improvement over the benchmark, and inspect residual diagnostics;
+- run a rolling-origin backtest to see whether model rankings hold across several validation windows.
+
+The dashboard differs from the report in scope. It models each borough separately and evaluates on a user-selected validation window, so its error figures are not directly comparable to the city-wide 2025 results reported here.
+
+# 16. Conclusion
 
 This project examined daily motor vehicle collisions in New York City using historical data from January 2021 through December 2025. The primary objective was to identify long-term trends, weekly and annual seasonal patterns, and changes in collision frequency while evaluating the forecasting performance of several statistical models.
 
@@ -1255,7 +1665,9 @@ Stationarity testing using the KPSS test produced a test statistic of 6.86 and a
 
 Six forecasting models were evaluated using a chronological training and testing design. Historical observations through December 2024 were used for model estimation, while the 2025 observations were reserved for out-of-sample evaluation.
 
-Among the six forecasting specifications, TSLM_Full achieved the best overall forecasting performance, recording an RMSE of 26.0, an MAE of 20.3, a MAPE of 8.74%, and a MASE of 0.663. ARIMAX ranked second, with an RMSE of 26.2 and an MAE of 20.2. The results indicate that TSLM_Full provided the most accurate forecasts during the 2025 testing period.
+Among the six forecasting specifications, TSLM_Full achieved the best overall forecasting performance, recording an RMSE of 26.0, an MAE of 20.3, a MAPE of 8.74%, and a MASE of 0.663. ARIMAX ranked second, with an RMSE of 26.2 and an MAE of 20.2. The results indicate that TSLM_Full provided the most accurate forecasts during the 2025 testing period. ARIMAX was extremely close (RMSE 26.2 versus 26.0), so the two models should be regarded as comparable rather than one being superior.
+
+Two seasonal naive benchmarks give different pictures of the improvement. Against the fixed-origin benchmark, which repeats the last training week (December 25-31, 2024) across all of 2025, the 2025 RMSE is 46.56 and TSLM_Full reduces it by 44.2%. Against the rolling one-week-ahead benchmark, which forecasts each day from the same weekday one week earlier using actual data as it arrives, the RMSE is 33.80 and the reduction is a smaller 23.1%. The rolling benchmark is a more demanding reference because it is updated weekly, whereas every forecasting model here predicts up to 365 days ahead from a single origin. Both comparisons rest on a single test year.
 
 The TSLM analysis also provided insight into the explanatory contribution of trend and seasonal variables. The Trend-Only model achieved an R-squared of 0.186, the Trend-Weekly model achieved 0.278, and the Full TSLM model achieved 0.489. These results indicate that incorporating weekday indicators and annual Fourier terms increased the proportion of historical variation explained by the models. However, the Full TSLM model did not produce the best out-of-sample forecasting accuracy. This demonstrates that greater explanatory power does not necessarily translate into better predictive performance.
 
@@ -1264,3 +1676,7 @@ The road-user injury analysis provided an additional perspective on traffic safe
 Overall, the project demonstrates the value of time-series analysis in understanding historical collision patterns and evaluating alternative forecasting approaches. TSLM_Full emerged as the strongest forecasting model based on the 2025 testing results and provided useful insight into the contribution of long-term trends and seasonal patterns.
 
 The findings provide a statistical foundation for further research into urban traffic patterns, collision forecasting, and road-user safety in New York City.
+
+**Limitations and future extensions.** Forecast uncertainty is substantial: individual days vary widely around the forecast, as the prediction intervals in Section 10.6 show, and the comparison rests on a single test year. Daily charts are also noisy, which makes trends and model differences harder to read. A natural extension is to aggregate collisions to weekly or monthly totals, which would smooth day-to-day variation, make long-term trends easier to see, and allow forecasts to be evaluated at the resolution that planning decisions often use, at the cost of losing the weekday detail that the daily models exploit. Other extensions include rolling-origin evaluation over several test periods, forecasting injuries directly, and adding weather, holidays, and special events as explanatory variables.
+
+
