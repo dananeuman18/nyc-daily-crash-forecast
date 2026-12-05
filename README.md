@@ -1,4 +1,5 @@
-# Forecasting NYC Motor Vehicle Collision Frequency: Multiple Seasonality, Crash Severity, and Implications for Auto Insurance Risk
+# Forecasting Daily Motor Vehicle Collisions in New York City
+
 
 ADS-506 Applied Time Series Analysis — Final Team Project
 University of San Diego, M.S. in Applied Data Science
