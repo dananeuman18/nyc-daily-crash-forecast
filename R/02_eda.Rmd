@@ -63,3 +63,275 @@ crash_ts |>
   labs(title = "Weekly injuries by road user", y = "People injured", x = NULL)
 ```
 
+## Report Figures
+
+```{r report-setup}
+fig_dir <- if (dir.exists("../data")) "../figures" else "figures"
+dir.create(fig_dir, showWarnings = FALSE)
+
+blue <- "#257de0"; orange <- "#f47230"; aqua <- "#00b894"
+
+theme_report <- theme_minimal(base_size = 12, base_family = "serif") +
+  theme(panel.grid.minor = element_blank(),
+        panel.grid.major.x = element_blank())
+
+daily <- crash_ts |>
+  as_tibble() |>
+  filter(day <= as.Date("2025-12-31"))
+
+train_days <- daily |>
+  filter(day >= as.Date("2021-01-01"), day <= as.Date("2024-12-31")) |>
+  mutate(weekday = wday(day, label = TRUE, week_start = 1))
+```
+
+```{r fig1-daily-series}
+fig1_data <- daily |>
+  mutate(ma28 = as.numeric(stats::filter(crashes, rep(1/28, 28), sides = 2)))
+
+shade <- tibble(
+  start = as.Date(c("2020-01-01", "2021-01-01", "2025-01-01")),
+  end   = as.Date(c("2020-12-31", "2024-12-31", "2025-12-31")),
+  label = c("2020", "Training\n2021–2024", "Test\n2025"),
+  fill  = c("grey90", "#e8f1fc", "#fde9df")
+)
+
+fig1 <- ggplot(fig1_data, aes(day)) +
+  geom_rect(data = shade, aes(xmin = start, xmax = end, ymin = -Inf, ymax = Inf),
+            fill = shade$fill, inherit.aes = FALSE) +
+  geom_text(data = shade, aes(x = start + (end - start) / 2, y = 1240, label = label),
+            inherit.aes = FALSE, size = 3, color = "grey40", vjust = 1,
+            lineheight = 0.9, family = "serif") +
+  geom_line(aes(y = crashes), color = "grey70", linewidth = 0.2) +
+  geom_line(aes(y = ma28), color = blue, linewidth = 0.9, na.rm = TRUE) +
+  annotate("text", x = as.Date("2012-10-01"), y = 1080, hjust = 0, size = 3,
+           label = "Blue line: 28-day moving average", color = blue, family = "serif") +
+  scale_y_continuous(limits = c(0, 1250), breaks = seq(0, 1200, 200)) +
+  labs(x = NULL, y = "Collisions per day") +
+  theme_report
+
+fig1
+ggsave(file.path(fig_dir, "fig1_daily_series.png"), fig1,
+       width = 7.5, height = 3.6, dpi = 300, bg = "white")
+```
+
+```{r table1-period-stats}
+period_levels <- c("Jul 2012 – Dec 2019", "2020", "2021 – 2024 (training)", "2025 (test)")
+
+table1 <- daily |>
+  mutate(period = case_when(
+    day <= as.Date("2019-12-31") ~ period_levels[1],
+    day <= as.Date("2020-12-31") ~ period_levels[2],
+    day <= as.Date("2024-12-31") ~ period_levels[3],
+    TRUE ~ period_levels[4]),
+    period = factor(period, levels = period_levels)) |>
+  group_by(period) |>
+  summarise(Days = n(), Mean = round(mean(crashes)), Median = median(crashes),
+            SD = round(sd(crashes)), Min = min(crashes), Max = max(crashes),
+            .groups = "drop")
+
+knitr::kable(table1)
+```
+
+```{r fig2-weekday}
+fig2_data <- train_days |>
+  group_by(weekday) |>
+  summarise(mean = mean(crashes), ci = 1.96 * sd(crashes) / sqrt(n()), .groups = "drop") |>
+  mutate(type = if_else(weekday %in% c("Sat", "Sun"), "Weekend", "Weekday"))
+
+fig2 <- ggplot(fig2_data, aes(weekday, mean, fill = type)) +
+  geom_col(width = 0.62) +
+  geom_errorbar(aes(ymin = mean - ci, ymax = mean + ci), width = 0.15) +
+  geom_text(aes(y = mean + ci + 6, label = round(mean)), size = 3.2, family = "serif") +
+  scale_fill_manual(values = c(Weekday = blue, Weekend = orange)) +
+  scale_y_continuous(limits = c(0, 340), expand = c(0, 0)) +
+  labs(x = NULL, y = "Average collisions per day", fill = NULL) +
+  theme_report +
+  theme(legend.position = "top", legend.justification = "left")
+
+fig2
+ggsave(file.path(fig_dir, "fig2_weekday_average.png"), fig2,
+       width = 6.5, height = 3.4, dpi = 300, bg = "white")
+```
+
+```{r figC1-weekday-weekend}
+figC1_data <- train_days |>
+  mutate(type = if_else(weekday %in% c("Sat", "Sun"), "Weekend", "Weekday")) |>
+  group_by(type) |>
+  summarise(mean = mean(crashes), ci = 1.96 * sd(crashes) / sqrt(n()), .groups = "drop")
+
+figC1 <- ggplot(figC1_data, aes(type, mean, fill = type)) +
+  geom_col(width = 0.55) +
+  geom_errorbar(aes(ymin = mean - ci, ymax = mean + ci), width = 0.12) +
+  geom_text(aes(y = mean + ci + 6, label = round(mean)), size = 3.2, family = "serif") +
+  scale_fill_manual(values = c(Weekday = blue, Weekend = orange)) +
+  scale_y_continuous(limits = c(0, 330), expand = c(0, 0)) +
+  labs(x = NULL, y = "Average collisions per day") +
+  theme_report + theme(legend.position = "none")
+
+figC1
+ggsave(file.path(fig_dir, "figC1_weekday_vs_weekend.png"), figC1,
+       width = 4.2, height = 3.2, dpi = 300, bg = "white")
+```
+
+```{r fig3-injuries}
+weekly_inj <- daily |>
+  mutate(week = floor_date(day, "week", week_start = 1)) |>
+  group_by(week) |>
+  summarise(across(c(mot_injured, ped_injured, cyc_injured), sum), n = n(), .groups = "drop") |>
+  filter(n == 7) |>
+  pivot_longer(c(mot_injured, ped_injured, cyc_injured),
+               names_to = "group", values_to = "injuries") |>
+  mutate(group = recode(group,
+                        mot_injured = "Motor vehicle occupants",
+                        ped_injured = "Pedestrians",
+                        cyc_injured = "Cyclists")) |>
+  group_by(group) |>
+  mutate(ma4 = as.numeric(stats::filter(injuries, rep(1/4, 4), sides = 2))) |>
+  ungroup()
+
+labels3 <- weekly_inj |>
+  filter(!is.na(ma4)) |>
+  group_by(group) |>
+  slice_max(week, n = 1)
+
+fig3 <- ggplot(weekly_inj, aes(week, ma4, color = group)) +
+  geom_line(linewidth = 0.8, na.rm = TRUE) +
+  geom_text(data = labels3, aes(label = group), hjust = 0, nudge_x = 40,
+            size = 3, color = "black", family = "serif") +
+  scale_color_manual(values = c("Motor vehicle occupants" = blue,
+                                "Pedestrians" = orange, "Cyclists" = aqua)) +
+  scale_x_date(expand = expansion(mult = c(0.01, 0.22))) +
+  labs(x = NULL, y = "Injuries per week (4-week average)") +
+  theme_report + theme(legend.position = "none")
+
+fig3
+ggsave(file.path(fig_dir, "fig3_injuries_by_road_user.png"), fig3,
+       width = 7.5, height = 3.6, dpi = 300, bg = "white")
+```
+
+```{r table2-injuries}
+table2 <- daily |>
+  summarise(`Motor vehicle occupants` = sum(mot_injured),
+            Pedestrians = sum(ped_injured),
+            Cyclists = sum(cyc_injured)) |>
+  pivot_longer(everything(), names_to = "Road user", values_to = "Injuries") |>
+  mutate(Share = scales::percent(Injuries / sum(Injuries), accuracy = 0.1))
+
+knitr::kable(table2)
+
+# Injuries per 100 collisions, before 2020 vs 2025 (should be about 26 and 58)
+daily |>
+  mutate(period = case_when(day <= as.Date("2019-12-31") ~ "Before 2020",
+                            year(day) == 2025 ~ "2025")) |>
+  filter(!is.na(period)) |>
+  group_by(period) |>
+  summarise(per_100 = round(100 * sum(injured) / sum(crashes), 1))
+```
+
+
+
+
+
+
+
+
+```{r}
+#| label: fig-monthly
+fig_monthly_data <- train_days |>
+  mutate(month = month(day, label = TRUE)) |>
+  group_by(month) |>
+  summarise(mean = mean(crashes),
+            ci = 1.96 * sd(crashes) / sqrt(n()),
+            .groups = "drop")
+
+fig_monthly <- ggplot(fig_monthly_data, aes(month, mean, group = 1)) +
+  geom_ribbon(aes(ymin = mean - ci, ymax = mean + ci), fill = "#dbe7f5") +
+  geom_line(color = blue, linewidth = 0.9) +
+  geom_point(color = blue, size = 2) +
+  geom_text(aes(y = mean + ci + 6, label = round(mean)), size = 3, family = "serif") +
+  scale_y_continuous(limits = c(200, 330)) +
+  labs(x = NULL, y = "Average collisions per day") +
+  theme_report
+
+fig_monthly
+ggsave(file.path(fig_dir, "fig_monthly_average.png"), fig_monthly,
+       width = 6.5, height = 3.4, dpi = 300, bg = "white")
+```
+
+
+```{r}
+#| label: fig-monthly-by-year
+fig_year_data <- daily |>
+  filter(day >= as.Date("2021-01-01"), day <= as.Date("2025-12-31")) |>
+  mutate(year = factor(year(day)),
+         month = month(day, label = TRUE)) |>
+  group_by(year, month) |>
+  summarise(mean = mean(crashes), .groups = "drop")
+
+year_labels <- fig_year_data |> filter(month == "Dec")
+
+fig_monthly <- ggplot(fig_year_data, aes(month, mean, group = year, color = year)) +
+  geom_line(linewidth = 0.9) +
+  geom_point(size = 1.6) +
+  geom_text(data = year_labels, aes(label = year), hjust = -0.3,
+            size = 3.2, family = "serif", show.legend = FALSE) +
+  scale_color_manual(values = c("2021" = "#c6dbf2", "2022" = "#93bbe8",
+                                "2023" = "#5a98de", "2024" = "#1f6fc9",
+                                "2025" = "#d1495b")) +
+  scale_x_discrete(expand = expansion(add = c(0.4, 1))) +
+  labs(x = NULL, y = "Average collisions per day") +
+  theme_report + theme(legend.position = "none")
+
+fig_monthly
+ggsave(file.path(fig_dir, "fig_monthly_by_year.png"), fig_monthly,
+       width = 6.5, height = 3.6, dpi = 300, bg = "white")
+```
+
+
+
+
+
+```{r}
+#| label: fig-injuries-by-year
+inj_year <- daily |>
+  filter(day >= as.Date("2021-01-01"), day <= as.Date("2025-12-31")) |>
+  mutate(year = factor(year(day)), month = month(day, label = TRUE)) |>
+  group_by(year, month) |>
+  summarise(`Motor vehicle occupants` = mean(mot_injured),
+            Pedestrians = mean(ped_injured),
+            Cyclists = mean(cyc_injured), .groups = "drop") |>
+  pivot_longer(c(`Motor vehicle occupants`, Pedestrians, Cyclists),
+               names_to = "road_user", values_to = "injuries") |>
+  mutate(road_user = factor(road_user,
+         levels = c("Motor vehicle occupants", "Pedestrians", "Cyclists")))
+
+fig_inj <- ggplot(inj_year, aes(month, injuries, group = year, color = year)) +
+  geom_line(linewidth = 0.8) +
+  geom_point(size = 1.2) +
+  facet_wrap(~ road_user, ncol = 1, scales = "free_y") +
+  scale_color_manual(values = c("2021" = "#c6dbf2", "2022" = "#93bbe8",
+                                "2023" = "#5a98de", "2024" = "#1f6fc9",
+                                "2025" = "#d1495b")) +
+  labs(x = NULL, y = "Average injuries per day", color = NULL) +
+  theme_report +
+  theme(legend.position = "top",
+        strip.text = element_text(face = "bold", hjust = 0, size = 11))
+
+fig_inj
+ggsave(file.path(fig_dir, "fig_injuries_by_year.png"), fig_inj,
+       width = 7, height = 7, dpi = 300, bg = "white")
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+

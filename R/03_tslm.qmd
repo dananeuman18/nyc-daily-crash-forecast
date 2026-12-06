@@ -157,7 +157,6 @@ ggsave(
   dpi = 300
 )
 ```
-```
 
 **Table 1. Average daily collisions by period.** The 2020 disruption and the lower post-2020 level are why model training begins in 2021.
 
@@ -1284,6 +1283,53 @@ best_model_plot
 ```
 
 Figure 4 presents the model with the lowest 2025 RMSE against what actually happened. The forecast follows the weekly rhythm and the gradual rise and fall through the year, and most observed days fall inside the shaded intervals. The comparison of all six models is kept as a supplementary figure below; its overlapping lines are harder to read, which is why the best model is shown on its own.
+
+Below is a different variation of the forecast.
+
+```{r}
+#| label: best-model-vs-actual-smoothed
+ma7 <- function(x) as.numeric(stats::filter(x, rep(1/7, 7), sides = 2))
+
+fig4_daily <- fc |>
+  filter(.model == best_model$.model) |>
+  hilo(level = c(80, 95)) |>
+  unpack_hilo(c(`80%`, `95%`)) |>
+  as_tibble() |>
+  select(day, forecast = .mean,
+         lo80 = `80%_lower`, hi80 = `80%_upper`,
+         lo95 = `95%_lower`, hi95 = `95%_upper`) |>
+  left_join(as_tibble(test) |> select(day, actual = crashes), by = "day")
+
+fig4_data <- bind_rows(
+  fig4_daily |> mutate(panel = "Daily values"),
+  fig4_daily |>
+    mutate(across(c(actual, forecast, lo80, hi80, lo95, hi95), ma7)) |>
+    mutate(panel = "7-day moving average")
+) |>
+  mutate(panel = factor(panel, levels = c("Daily values", "7-day moving average")))
+
+fig4_panels <- ggplot(fig4_data, aes(day)) +
+  geom_ribbon(aes(ymin = lo95, ymax = hi95, fill = "95% interval"), na.rm = TRUE) +
+  geom_ribbon(aes(ymin = lo80, ymax = hi80, fill = "80% interval"), na.rm = TRUE) +
+  geom_line(aes(y = actual,   color = "Actual"),             linewidth = 0.5, na.rm = TRUE) +
+  geom_line(aes(y = forecast, color = "Full TSLM forecast"), linewidth = 0.7, na.rm = TRUE) +
+  facet_wrap(~ panel, ncol = 1) +
+  scale_fill_manual(values = c("95% interval" = "#dbe7f5", "80% interval" = "#a9c8ec"),
+                    breaks = c("80% interval", "95% interval")) +
+  scale_color_manual(values = c("Actual" = "#191919", "Full TSLM forecast" = "#d1495b")) +
+  scale_x_date(date_labels = "%b",
+               breaks = seq(as.Date("2025-01-01"), as.Date("2025-12-01"), by = "2 months")) +
+  labs(x = NULL, y = "Collisions per day", fill = NULL, color = NULL) +
+  theme_minimal(base_size = 12, base_family = "serif") +
+  theme(legend.position = "top",
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(face = "bold", hjust = 0, size = 11))
+
+fig4_panels
+ggsave(file.path(fig_dir, "fig4_tslm_vs_actual_panels.png"), fig4_panels,
+       width = 7.5, height = 6, dpi = 300, bg = "white")
+```
+
 
 ```{r}
 #| label: plot-all-forecasts
