@@ -1057,8 +1057,98 @@ report(fit_tslm_full)
 
 ```{r}
 #| label: tslm-full-residuals
+tslm_aug <- augment(fit_tslm_full)
+n_resid <- nrow(tslm_aug)
+acf_bound <- 1.96 / sqrt(n_resid)
+
+theme_resid <- theme_minimal(base_size = 11, base_family = "serif") +
+  theme(panel.grid.minor = element_blank())
+
+p_time <- ggplot(tslm_aug, aes(day, .innov)) +
+  geom_hline(yintercept = 0, color = "grey40", linewidth = 0.4) +
+  geom_line(color = "#257de0", linewidth = 0.3) +
+  labs(x = NULL, y = "Residual") +
+  theme_resid
+
+p_acf <- tslm_aug |>
+  ACF(.innov, lag_max = 35) |>
+  as_tibble() |>
+  mutate(lag = as.numeric(lag)) |>
+  ggplot(aes(lag, acf)) +
+  geom_hline(yintercept = 0, color = "grey40", linewidth = 0.4) +
+  geom_hline(yintercept = c(-acf_bound, acf_bound),
+             linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_col(fill = "#257de0", width = 0.6) +
+  labs(x = "Lag (days)", y = "ACF") +
+  theme_resid
+
+p_hist <- ggplot(tslm_aug, aes(.innov)) +
+  geom_histogram(bins = 35, fill = "#257de0", color = "white", linewidth = 0.2) +
+  labs(x = "Residual", y = "Count") +
+  theme_resid
+
+tslm_resid_plot <- p_time / (p_acf | p_hist)
+
+tslm_resid_plot
+ggsave(file.path(fig_dir, "fig7_tslm_residuals.png"), tslm_resid_plot,
+       width = 7.5, height = 5, dpi = 300, bg = "white")
+
 fit_tslm_full |>
-  gg_tsresiduals()
+  augment() |>
+  features(.innov, ljung_box, lag = 14)
+```
+
+```{r}
+#| label: tslm-full-residuals-figure7
+tslm_aug <- augment(fit_tslm_full)
+n_resid <- nrow(tslm_aug)
+acf_bound <- 1.96 / sqrt(n_resid)
+
+theme_resid <- theme_minimal(base_size = 11, base_family = "serif") +
+  theme(panel.grid.minor = element_blank())
+
+p_time <- ggplot(tslm_aug, aes(day, .innov)) +
+  geom_hline(yintercept = 0, color = "grey40", linewidth = 0.4) +
+  geom_line(color = "#257de0", linewidth = 0.3) +
+  labs(x = NULL, y = "Residual") +
+  theme_resid
+
+p_acf <- tslm_aug |>
+  ACF(.innov, lag_max = 35) |>
+  as_tibble() |>
+  mutate(lag = as.numeric(lag)) |>
+  ggplot(aes(lag, acf)) +
+  geom_hline(yintercept = 0, color = "grey40", linewidth = 0.4) +
+  geom_hline(yintercept = c(-acf_bound, acf_bound),
+             linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_col(fill = "#257de0", width = 0.6) +
+  labs(x = "Lag (days)", y = "ACF") +
+  theme_resid
+
+p_hist <- ggplot(tslm_aug, aes(.innov)) +
+  geom_histogram(bins = 35, fill = "#257de0", color = "white", linewidth = 0.2) +
+  labs(x = "Residual", y = "Count") +
+  theme_resid
+
+tslm_resid_plot <- p_time / (p_acf | p_hist)
+
+tslm_resid_plot
+ggsave(file.path(fig_dir, "fig7_tslm_residuals.png"), tslm_resid_plot,
+       width = 7.5, height = 5, dpi = 300, bg = "white")
+
+fit_tslm_full |>
+  augment() |>
+  features(.innov, ljung_box, lag = 14)
+```
+
+```{r}
+#| label: tslm-full-residual-checks
+# normality and stationarity of the Full TSLM training residuals
+tslm_resid <- augment(fit_tslm_full)
+
+shapiro.test(tslm_resid$.innov)
+
+tslm_resid |> features(.innov, unitroot_kpss)
 ```
 
 #### Forecasts
@@ -1093,6 +1183,8 @@ accuracy_tslm_full <- accuracy(
 
 accuracy_tslm_full
 ```
+
+
 
 ### Interpretation: Full TSLM Forecasting Results
 
@@ -1329,6 +1421,49 @@ fig4_panels
 ggsave(file.path(fig_dir, "fig4_tslm_vs_actual_panels.png"), fig4_panels,
        width = 7.5, height = 6, dpi = 300, bg = "white")
 ```
+
+
+```{r}
+#| label: all-models-vs-actual
+# one panel per model, ordered by test RMSE; 7-day moving averages
+rmse <- setNames(final_accuracy$RMSE, as.character(final_accuracy$.model))
+
+all_daily <- fc |>
+  hilo(level = 80) |>
+  unpack_hilo(`80%`) |>
+  as_tibble() |>
+  transmute(model = as.character(.model), day, forecast = .mean,
+            lo80 = `80%_lower`, hi80 = `80%_upper`) |>
+  left_join(as_tibble(test) |> select(day, actual = crashes), by = "day") |>
+  group_by(model) |>
+  arrange(day, .by_group = TRUE) |>
+  mutate(across(c(actual, forecast, lo80, hi80), ma7)) |>
+  ungroup() |>
+  mutate(label = paste0(gsub("_", " ", model), " (RMSE ", sprintf("%.1f", rmse[model]), ")"),
+         label = reorder(label, rmse[model]))
+
+figC1_models <- ggplot(all_daily, aes(day)) +
+  geom_ribbon(aes(ymin = lo80, ymax = hi80, fill = "80% interval"), na.rm = TRUE) +
+  geom_line(aes(y = actual,   color = "Actual"),   linewidth = 0.4, na.rm = TRUE) +
+  geom_line(aes(y = forecast, color = "Forecast"), linewidth = 0.6, na.rm = TRUE) +
+  facet_wrap(~ label, ncol = 2) +
+  coord_cartesian(ylim = c(100, 400)) +
+  scale_fill_manual(values = c("80% interval" = "#a9c8ec")) +
+  scale_color_manual(values = c("Actual" = "#191919", "Forecast" = "#d1495b")) +
+  scale_x_date(date_labels = "%b",
+               breaks = seq(as.Date("2025-01-01"), as.Date("2025-12-01"), by = "3 months")) +
+  labs(x = NULL, y = "Collisions per day (7-day average)", fill = NULL, color = NULL) +
+  theme_minimal(base_size = 11, base_family = "serif") +
+  theme(legend.position = "top",
+        panel.grid.minor = element_blank(),
+        strip.text = element_text(face = "bold", hjust = 0, size = 10))
+
+figC1_models
+ggsave(file.path(fig_dir, "figC1_all_models_vs_actual.png"), figC1_models,
+       width = 7.5, height = 7, dpi = 300, bg = "white")
+```
+
+
 
 
 ```{r}
