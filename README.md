@@ -129,7 +129,7 @@ nyc-daily-crash-forecast/
 | File | Purpose |
 |---|---|
 | `R/00_download_raw.R` | Downloads the original NYC motor vehicle collision dataset. |
-| `R/01_preprocessing.Rmd` | Aggregates collision records by day, checks for gaps, and saves the modeling dataset (final section). |
+| `R/01_preprocessing.Rmd` | Aggregates collision records by day, checks for gaps, and saves the modeling dataset (first section). |
 | `R/02_eda.Rmd` | Performs exploratory data analysis and creates Figures 1–5 and Tables 1–3 of the report. |
 | `R/03_arima.qmd` | Checks stationarity and develops the automatic ARIMA model. |
 | `R/03_ets.qmd` | Develops and evaluates Exponential Smoothing models. |
@@ -294,5 +294,143 @@ Potential applications include:
 
 The findings should not be interpreted as proof that a particular day or season causes collisions.
 
-They provide historical evidence that may support further investigation and
+They provide historical evidence that may support further investigation and planning.
 
+## Model Limitations
+
+Several limitations should be considered when interpreting the results.
+
+### Data Limitations
+
+The analysis relies on police-reported motor vehicle collision records. Some incidents may not be reported or included in the dataset.
+
+### Testing Period
+
+The models were evaluated using one testing year, 2025.
+
+Additional testing across multiple years would provide stronger evidence about forecasting reliability.
+
+### Explanatory Variables
+
+The current models primarily incorporate historical collision counts and calendar information.
+
+Additional variables could improve the analysis, including:
+
+- Weather conditions.
+- Traffic volume.
+- Public holidays.
+- Special events.
+- Road construction.
+- Transportation infrastructure characteristics.
+
+### Interpretation Limitations
+
+The analysis identifies statistical patterns and associations. It does not establish causal relationships between travel behavior and collision frequency.
+
+## Future Improvements
+
+Future work could expand the analysis by:
+
+- Incorporating weather and traffic-volume information.
+- Examining collision severity and injury outcomes separately.
+- Evaluating forecasting performance across multiple testing years.
+- Investigating changes in collision frequency by borough.
+- Comparing additional forecasting methods.
+- Extending the interactive Shiny dashboard (see below).
+
+## Interactive Shiny Dashboard
+
+The project includes an interactive forecasting and communication dashboard, deployed at https://pqqjw7-imelda-mendoza.shinyapps.io/nyc-collision-forecasting/. It lets non-technical users explore collision history and forecasts without running R code. Users can:
+
+- Choose the historical date range and one or more boroughs.
+- Select models, including a Seasonal Naive benchmark and the number of annual Fourier pairs (K) used by Full TSLM.
+- Set the training cutoff, validation period, forecast horizon, and 80% and 95% prediction intervals.
+- Compare validation accuracy, including each model's improvement over the benchmark, and inspect residual diagnostics.
+- Run a rolling-origin backtest to see whether model rankings hold across several validation windows.
+
+The dashboard models each borough separately and evaluates on a user-selected validation window, so its error figures are not comparable to the city-wide 2025 results above.
+
+## Proposed Extension: Community Incident Reports
+
+A potential extension of the project is an interactive application that allows NYC residents to submit information about traffic incidents that may not appear in the existing dataset.
+
+Submitted reports would need to be reviewed and verified before being incorporated into a supplementary research dataset.
+
+This application could provide an additional source of information for future traffic safety research.
+
+## Reproducibility and Execution
+
+### Requirements
+
+The project uses R and the following primary packages:
+
+- tidyverse
+- fpp3
+- lubridate
+- scales
+- patchwork
+- janitor
+- readr
+- data.table
+
+### Running the Project
+
+The processed daily file, `data/nyc_daily_crashes.csv`, is included in the repository, and every model file reads it. Run the files in this order:
+
+1. `R/02_eda.Rmd` runs the exploratory data analysis and produces Figures 1 through 5 and Tables 1 through 3.
+2. `R/03_arima.qmd` and `R/03_ets.qmd` develop the ARIMA and ETS models.
+3. `R/03_tslm.qmd` develops the TSLM and ARIMAX models and, in Section 10, compares all models and produces Table 5, Figures 6 and 7, and Figure C1.
+
+To rebuild the daily file from the raw data, first run `R/00_download_raw.R` from the project's top folder (for example, by opening `project.Rproj`):
+
+```r
+source("R/00_download_raw.R")
+```
+
+This downloads about 2.3 million records from NYC Open Data to `data/raw/`. The city's server is sometimes unavailable; if the download fails, use the included file. Then run `R/01_preprocessing.Rmd`; its first section builds `data/nyc_daily_crashes.csv`, and the sections after it are exploratory.
+
+## Team Collaboration
+
+This project was developed collaboratively, with team members contributing to different stages of the analytical lifecycle.
+
+Contributions included:
+
+- Data acquisition and preprocessing.
+- Exploratory data analysis and visualization.
+- ETS forecasting development and evaluation.
+- ARIMA and ARIMAX model development.
+- TSLM model development.
+- Forecast comparison and interpretation.
+- Research documentation and presentation development.
+
+The GitHub repository provides evidence of project development, code organization, and collaboration throughout the project lifecycle.
+
+## Conclusion
+
+This project demonstrates how time-series analysis and forecasting can be applied to understand historical motor vehicle collision patterns in New York City.
+
+The exploratory analysis identified recurring weekly differences in collision frequency, while the forecasting comparison demonstrated the value of incorporating trend and calendar-based explanatory variables.
+
+Full TSLM emerged as the strongest-performing model in the 2025 evaluation, achieving an RMSE of approximately 26.0 and MAPE of 8.74%.
+
+These findings illustrate how statistical forecasting can provide useful information for transportation planning and public safety research.
+
+Although additional variables and longer testing periods are needed to strengthen the analysis, the project provides a reproducible foundation for future research into NYC motor vehicle collision patterns.
+
+## References
+
+Balawi, M., & Tenekeci, G. (2024). Time series traffic collision analysis of London hotspots: Patterns, predictions and prevention strategies. *Heliyon, 10*, Article e25710. https://doi.org/10.1016/j.heliyon.2024.e25710
+
+Hyndman, R. J., & Athanasopoulos, G. (2021). *Forecasting: Principles and practice* (3rd ed.). OTexts. https://otexts.com/fpp3/
+
+Hyndman, R. J., Koehler, A. B., Snyder, R. D., & Grose, S. (2002). A state space framework for automatic forecasting using exponential smoothing methods. *International Journal of Forecasting, 18*(3), 439–454. https://doi.org/10.1016/S0169-2070(01)00110-8
+
+Makridakis, S., Spiliotis, E., & Assimakopoulos, V. (2020). The M4 Competition: 100,000 time series and 61 forecasting methods. *International Journal of Forecasting, 36*(1), 54–74. https://doi.org/10.1016/j.ijforecast.2019.04.014
+
+New York City Police Department. (2026). *Motor vehicle collisions – crashes* [Data set]. NYC Open Data. Retrieved November 14, 2026, from https://data.cityofnewyork.us/Public-Safety/Motor-Vehicle-Collisions-Crashes/h9gi-nx95/about_data
+
+Sekadakis, M., Katrakazas, C., Michelaraki, E., Kehagia, F., & Yannis, G. (2021). Analysis of the impact of COVID-19 on collisions, fatalities and injuries using time series forecasting: The case of Greece. *Accident Analysis & Prevention, 162*, Article 106391. https://doi.org/10.1016/j.aap.2021.106391
+
+Wickham, H. (2021). *Mastering Shiny: Build interactive apps, reports, and dashboards powered by Shiny*. O'Reilly Media. https://mastering-shiny.org/
+
+Zhang, H., Shen, Y., Bao, Q., Qu, Q., Zhang, R., Yang, M., & Han, T. (2024). Rethinking real-time risk prediction from multi-step time series forecasting on highway car-following scenarios. *Accident Analysis & Prevention, 207*, Article 107748. https://doi.org/10.1016/j.aap.2024.107748
