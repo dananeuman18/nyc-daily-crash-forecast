@@ -601,9 +601,8 @@ The full raw dataset is imported because annual and borough analyses require var
 
 # Import complete NYC collision dataset
 
-collisions <- data.table::fread(
-  "C:/Users/newer/OneDrive/Desktop/ADS 506/Final Assignment/data/Motor_Vehicle_Collisions_-_Crashes_20261114.csv"
-)
+
+
 
 # Check dataset dimensions
 dim(collisions)
@@ -1062,22 +1061,14 @@ The processed datasets are exported to CSV files for use in subsequent statistic
 
 ```{r export-daily}
 
-write.csv(
-  as.data.frame(crash_ts),
-  "C:/Users/newer/OneDrive/Desktop/ADS 506/Final Assignment/data/processed/nyc_daily_crashes.csv",
-  row.names = FALSE
-)
+
 
 ```
 ### 10.3 Export Annual Collision Summary
 
 ```{r export-yearly}
 
-write.csv(
-  yearly_data,
-  "C:/Users/newer/OneDrive/Desktop/ADS 506/Final Assignment/data/processed/nyc_yearly_crashes.csv",
-  row.names = FALSE
-)
+
 
 ```
 
@@ -1085,11 +1076,7 @@ write.csv(
 
 ```{r export-borough}
 
-write.csv(
-  borough_summary,
-  "C:/Users/newer/OneDrive/Desktop/ADS 506/Final Assignment/data/processed/nyc_borough_summary.csv",
-  row.names = FALSE
-)
+
 
 ```
 ### 10.5 Export Contributing Factor Summary
